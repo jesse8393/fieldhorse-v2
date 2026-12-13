@@ -1366,7 +1366,7 @@ export type AnalyticsBundle = {
 export const analyticsKey = (userId: string | undefined, orgId?: string | null) =>
   ['analytics', userId, orgId ?? null] as const
 
-async function fetchAnalyticsBundle(userId: string, orgId?: string | null): Promise<AnalyticsBundle> {
+export async function fetchAnalyticsBundle(userId: string, orgId?: string | null): Promise<AnalyticsBundle> {
   const [c, m, p, inv, co, cli, st, leads, quotes] = await Promise.all([
     // Explicit projection instead of `*`, fh_contacts carries wide text
     // columns (notes, scope, proposal HTML) Analytics never touches. This
@@ -1403,16 +1403,16 @@ async function fetchAnalyticsBundle(userId: string, orgId?: string | null): Prom
     fetchAllRows<AnalyticsBundle['clients'][number]>((from, to) =>
       scoped(supabase.from('fh_clients').select('id, name'), userId, orgId).order('id', { ascending: true }).range(from, to)
     ),
-    // Funnel source, stage moves with timestamps (mig 023). Bounded at
-    // 4000 rows, keeping the NEWEST: the funnel windows on the trailing
-    // 90 days, so when history exceeds the cap it's the oldest rows
-    // that must drop. (The old ascending+limit kept the oldest 4000 and
-    // starved the funnel of exactly the recent rows it needed.)
-    scoped(supabase
-      .from('fh_stage_transitions')
-      .select('contact_id, from_stage, to_stage, transitioned_at'), userId, orgId)
-      .order('transitioned_at', { ascending: false })
-      .limit(4000),
+    // The first win determines the reporting year. A recent close can
+    // otherwise hide a prior year's win beyond the first page.
+    fetchAllRows<StageTransition>((from, to) =>
+      scoped(supabase.from('fh_stage_transitions')
+        .select('contact_id, from_stage, to_stage, transitioned_at'), userId, orgId)
+        .in('to_stage', ['job', 'invoice', 'closed'])
+        .order('transitioned_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
     fetchAllRows<AnalyticsLead>((from, to) =>
       scoped(supabase.from('fh_leads').select('id, client_id, status, created_at, updated_at'), userId, orgId)
         .order('id', { ascending: true })
@@ -1424,11 +1424,6 @@ async function fetchAnalyticsBundle(userId: string, orgId?: string | null): Prom
         .range(from, to)
     )
   ])
-  if (st.error) throw st.error
-  // computeFunnel's days-to-decision pairing expects chronological order.
-  const transitions = ((st.data ?? []) as StageTransition[])
-    .slice()
-    .sort((a, b) => new Date(a.transitioned_at).getTime() - new Date(b.transitioned_at).getTime())
   return {
     contacts: c,
     leads,
@@ -1438,7 +1433,7 @@ async function fetchAnalyticsBundle(userId: string, orgId?: string | null): Prom
     invoices: inv,
     changeOrders: co,
     clients: cli,
-    stageTransitions: transitions
+    stageTransitions: st
   }
 }
 

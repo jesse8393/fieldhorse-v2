@@ -1,20 +1,27 @@
 import { useState } from 'react'
-import { priceWork, type CostLine } from './estimatePricing.ts'
+import { priceWork, type CostBasis, type CostLine } from './estimatePricing.ts'
+
+export function editableCosts(lines: CostLine[]) {
+  return lines.map(line => ({
+    ...line, qty: String(line.qty), rate_low: String(line.rate_low), rate_high: String(line.rate_high)
+  }))
+}
+export type CostRows = ReturnType<typeof editableCosts>
 
 type Props = {
-  lines: CostLine[]
+  rows: CostRows
+  onChange: (rows: CostRows) => void
+  margin: number
+  basis: CostBasis
   onSave: (lines: CostLine[]) => void
   onCancel: () => void
 }
 
-export default function CostEditor({ lines, onSave, onCancel }: Props) {
-  const [rows, setRows] = useState(() => lines.map(line => ({
-    ...line, qty: String(line.qty), rate_low: String(line.rate_low), rate_high: String(line.rate_high)
-  })))
+export default function CostEditor({ rows, onChange, margin, basis, onSave, onCancel }: Props) {
   const [error, setError] = useState(false)
 
   function change(index: number, field: keyof CostLine, value: string) {
-    setRows(current => current.map((row, i) => i === index ? { ...row, [field]: value } : row))
+    onChange(rows.map((row, i) => i === index ? { ...row, [field]: value } : row))
   }
   return (
     <form className="fh-cost-editor" onSubmit={event => {
@@ -23,7 +30,7 @@ export default function CostEditor({ lines, onSave, onCancel }: Props) {
         ...row, name: row.name.trim(), unit: row.unit.trim(),
         qty: Number(row.qty), rate_low: Number(row.rate_low), rate_high: Number(row.rate_high)
       }))
-      if (!priceWork(next, 0, 'high')) { setError(true); return }
+      if (!priceWork(next, margin, basis)) { setError(true); return }
       onSave(next)
     }}>
       {rows.map((row, index) => <fieldset key={index}>
@@ -35,11 +42,11 @@ export default function CostEditor({ lines, onSave, onCancel }: Props) {
           <label>Low unit cost<input required type="number" inputMode="decimal" min="0" step="any" value={row.rate_low} onChange={e => change(index, 'rate_low', e.target.value)} /></label>
           <label>High unit cost<input required type="number" inputMode="decimal" min="0" step="any" value={row.rate_high} onChange={e => change(index, 'rate_high', e.target.value)} /></label>
         </div>
-        {rows.length > 1 && <button type="button" onClick={() => setRows(rows.filter((_, i) => i !== index))}>Remove item</button>}
+        {rows.length > 1 && <button type="button" onClick={() => onChange(rows.filter((_, i) => i !== index))}>Remove item</button>}
       </fieldset>)}
       {error && <span role="alert">Check each name, quantity and cost range. High costs must cover low costs.</span>}
       <div className="fh-scope-actions">
-        <button type="button" onClick={() => setRows([...rows, { name: '', unit: '', qty: '1', rate_low: '', rate_high: '', notes: '' }])}>Add item</button>
+        <button type="button" onClick={() => onChange([...rows, { name: '', unit: '', qty: '1', rate_low: '', rate_high: '', notes: '' }])}>Add item</button>
         <button type="button" onClick={onCancel}>Cancel</button>
         <button type="submit">Update price</button>
       </div>

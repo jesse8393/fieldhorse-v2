@@ -790,7 +790,7 @@ describe('cash outlook and completed profit', () => {
     expect(view.outlook.daysEightToThirty).toBe(450)
   })
 
-  it('respects local Sunday, costs, losses and approved additions', () => {
+  it('includes completed work awaiting payment, counting costs, losses and approved additions', () => {
     const view = build(bundle({
       jobs: [
         job({ id: 'a', stage: 'closed', completed_at: '2026-10-04', amount: 900, cost: 500 }),
@@ -798,11 +798,14 @@ describe('cash outlook and completed profit', () => {
         job({ id: 'c', stage: 'closed', completed_at: '2026-10-03', amount: 500, cost: 800 }),
         job({ id: 'd', stage: 'closed', completed_at: '2026-10-08', amount: 900, cost: null }),
         job({ id: 'e', stage: 'closed', completed_at: '2026-10-09', amount: 1000, cost: 200 }),
-        job({ id: 'f', stage: 'job', completed_at: '2026-10-05', amount: 1000, cost: 200 })
+        job({ id: 'f', stage: 'job', completed_at: '2026-10-05', amount: 1000, cost: 200 }),
+        job({ id: 'g', stage: 'invoice', completed_at: '2026-10-05', amount: 1000, cost: 700 }),
+        job({ id: 'h', stage: 'closed', completed_at: '2026-10-06', amount: null, cost: 500 }),
+        job({ id: 'i', stage: 'job', completed_at: null, amount: 90000, cost: 300 })
       ],
       changeOrders: [{ contact_id: 'a', amount: 100, status: 'approved' }] as InvoicesBundle['changeOrders']
     }))
-    expect(view.outlook.thisWeek).toEqual({ margin: 0.108, profit: 5400, eligible: 3, tracked: 2 })
+    expect(view.outlook.thisWeek).toEqual({ margin: 0.125, profit: 6500, eligible: 6, tracked: 4 })
     expect(view.outlook.lastWeek).toEqual({ margin: -0.6, profit: -300, eligible: 1, tracked: 1 })
   })
 })

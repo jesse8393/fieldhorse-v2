@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
-const readResult = vi.hoisted(() => ({ value: { data: [] as unknown[], error: null as null | { code?: string; message?: string } }, reads: 0 }))
+const readResult = vi.hoisted(() => ({ value: { data: [] as unknown[], error: null as null | { code?: string; message?: string } }, reads: 0, until: '', filter: '' }))
 vi.mock('./supabase.ts', () => {
   const query: Record<string, unknown> = {}
   for (const method of ['select', 'eq', 'lt', 'or', 'order']) query[method] = () => query
+  query.lt = (_: string, value: string) => { readResult.until = value; return query }
+  query.or = (value: string) => { readResult.filter = value; return query }
   query.range = async () => { readResult.reads += 1; return readResult.value }
   return { supabase: { from: () => query } }
 })
-import { CrewAssignmentUnavailableError, fetchAllocationEvents, allocationConflicts, allocationWriteError, canAllocateCrew, eventAssignees, forgetMissingCrewColumns } from './scheduleAllocation.ts'
+import { CrewAssignmentUnavailableError, fetchAllocationEvents, allocationConflicts, allocationWriteError, canAllocateCrew, conflictKey, nextCrewStart, eventAssignees, forgetMissingCrewColumns } from './scheduleAllocation.ts'
 
 const visit = { start_at: '2026-10-28T13:00:00Z', end_at: '2026-10-28T14:00:00Z' }
 const event = { id: 'event-1', title: 'Foundation', ...visit, assigned_to: 'alice' }
@@ -88,5 +90,48 @@ describe('crew allocation', () => {
     await expect(fetchAllocationEvents('org-1', [visit])).rejects.not.toBeInstanceOf(CrewAssignmentUnavailableError)
     await expect(fetchAllocationEvents('org-1', [visit])).rejects.not.toBeInstanceOf(CrewAssignmentUnavailableError)
     expect(readResult.reads).toBe(2)
+  })
+})
+
+describe('crew conflicts across multiple bookings', () => {
+  const day = (hour: number, minutes = 0, seconds = 0) => new Date(2026, 9, 28, hour, minutes, seconds).toISOString()
+  const proposed = { start_at: day(9), end_at: day(10) }
+  const first = { ...event, id: 'first', start_at: day(8), end_at: day(10, 15) }
+  const second = { ...event, id: 'second', assigned_to: 'bob', start_at: day(11), end_at: day(12) }
+  it('offers a gap that fits all selected people and the entire visit length', () => {
+    const third = { ...first, id: 'third', start_at: day(13), end_at: day(14) }
+    expect(nextCrewStart([proposed], ['alice', 'bob'], [second, third, first])).toBe('12:00')
+    expect(nextCrewStart([proposed], ['alice'], [first, second])).toBe('10:15')
+    expect(nextCrewStart([proposed], ['alice', 'bob'], [first, second], second.id)).toBe('10:15')
+    expect(nextCrewStart([proposed], ['alice'], [{ ...first, end_at: day(10, 15, 5) }])).toBe('10:16')
+  })
+  it('offers no misleading start on another date or for a recurring series', () => {
+    expect(nextCrewStart([proposed], ['alice'], [{ ...first, end_at: day(24) }])).toBeNull()
+    expect(nextCrewStart([proposed, visit], ['alice'], [first])).toBeNull()
+  })
+  it('handles incomplete legacy assignments with a one hour fallback', () => {
+    const invalid = { ...first, start_at: day(8, 30), end_at: day(8), assigned_user_ids: ['alice', ''] }
+    expect(allocationConflicts([proposed], ['alice'], [invalid])).toHaveLength(1)
+    expect(nextCrewStart([proposed], ['alice'], [invalid])).toBe('09:30')
+    expect(eventAssignees(invalid)).toEqual(['alice'])
+  })
+  it('requires a new warning when either visit changes time', () => {
+    const [conflict] = allocationConflicts([proposed], ['alice'], [first])
+    const key = conflictKey(conflict, [proposed])
+    expect(conflictKey({ ...conflict, end_at: day(10, 30) }, [proposed])).not.toBe(key)
+    expect(conflictKey(conflict, [{ ...proposed, end_at: day(11) }])).not.toBe(key)
+  })
+  it('reads future conflicts only for a suggestion and orders mixed offsets by instant', async () => {
+    forgetMissingCrewColumns()
+    readResult.value = { data: [], error: null }
+    await fetchAllocationEvents('org', [proposed], true)
+    expect(readResult.until).toBe(day(25))
+    await fetchAllocationEvents('org', [proposed])
+    expect(readResult.until).toBe(proposed.end_at)
+    const earlier = { start_at: '2026-10-28T14:00:00+03:00', end_at: '2026-10-28T15:00:00+03:00' }
+    await fetchAllocationEvents('org', [visit, earlier])
+    expect(readResult.until).toBe('2026-10-28T14:00:00.000Z')
+    expect(readResult.filter).toContain('end_at.gt."2026-10-28T11:00:00.000Z"')
+    await expect(fetchAllocationEvents('org', [{ ...proposed, end_at: '' }])).rejects.toThrow(/valid visit time/)
   })
 })

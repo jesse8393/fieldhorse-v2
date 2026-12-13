@@ -245,7 +245,7 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
         forNextScreen: true,
         onUndo: () => takeBack(input)
       })
-      if (res && res.statusError) toastError('Invoice status not updated', 'The payment is saved, but the invoice status did not update. Open the invoice to check it.')
+      if (res && res.statusError) toastError('Payment saved', 'Refresh and check invoice and job status. Do not record this payment again.')
       await onDone()
     } catch (e) {
       if (posted) {

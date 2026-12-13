@@ -5,6 +5,8 @@
 // of the range on screen, so a day never shows rows that were read for
 // another day while its own read is out.
 
+import { todayYmd } from './dates.ts'
+
 export type RangeRow = { start_at: string | null; end_at?: string | null }
 
 /**
@@ -22,6 +24,32 @@ export function visitInRange(row: RangeRow, startIso: string, endIso: string): b
   if (start >= from) return true
   const end = Date.parse(row.end_at ?? '')
   return Number.isFinite(end) && end > from
+}
+
+// The agenda, date grid and crew clock all use the same half open
+// interval. An overnight visit belongs to each day it touches, once.
+export function visitsOnDay<T extends RangeRow>(events: T[], day: Date) {
+  const from = new Date(day.getFullYear(), day.getMonth(), day.getDate()).toISOString()
+  const until = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).toISOString()
+  return events.filter(row => visitInRange(row, from, until))
+}
+
+export function overnightLabel(row: RangeRow, day: Date): string {
+  const start = new Date(row.start_at ?? '')
+  const end = new Date(row.end_at ?? '')
+  if (!(start < end) || todayYmd(start) === todayYmd(end)) return ''
+  const startsHere = todayYmd(start) === todayYmd(day)
+  const date = startsHere ? end : start
+  return (startsHere ? 'Ends ' : 'Started ') + date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+export function visitStatus(row: RangeRow & { contact_id?: string | null }, now: Date) {
+  const start = Date.parse(row.start_at ?? '')
+  const end = Date.parse(row.end_at ?? '')
+  if (!Number.isFinite(start)) return 'Scheduled'
+  if (start > now.getTime()) return todayYmd(new Date(start)) === todayYmd(now) ? 'Upcoming' : 'Scheduled'
+  if (!(end > now.getTime())) return 'Done'
+  return row.contact_id ? 'On Site' : 'In Progress'
 }
 
 /** One finished read of a range: its bounds, its rows and when it landed. */

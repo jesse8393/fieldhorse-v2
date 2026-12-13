@@ -27,7 +27,10 @@ import { Field } from '../../../components/fh'
 import { money } from '../../../components/documents/format.ts'
 import { useMembership } from '../../../contexts/MembershipContext.tsx'
 import { canEditJobMoney } from '../lib/jobAccess.ts'
-import { changeOrderErrors, changeOrderForm, needsChangeDescription, protectedChangeOrder } from '../lib/changeOrderRevision.ts'
+import {
+  canRequestChangeApproval, changeOrderApproval, changeOrderErrors, changeOrderForm,
+  needsChangeDescription, protectedChangeOrder, verbalApproval
+} from '../lib/changeOrderRevision.ts'
 import { moneyInput } from '../../new/CreateShell.tsx'
 import { plainError } from '../../../lib/serviceErrors.ts'
 
@@ -102,11 +105,7 @@ export default function ChangeOrdersSection({ contact, userId, changeOrders = []
         description: payload.description?.trim() || null,
         amount: Number(payload.amount) || 0,
         status: payload.status || 'draft',
-        approval_method: payload.approval_method || null,
-        approved_by_name: payload.approved_by_name?.trim() || null,
-        approved_at: payload.status === 'approved' && !payload.approved_at
-          ? new Date().toISOString()
-          : (payload.approved_at || null)
+        ...changeOrderApproval(payload)
       }
       let res
       if (payload.id) {
@@ -163,17 +162,11 @@ export default function ChangeOrdersSection({ contact, userId, changeOrders = []
   }
 
   async function handleApprove(co: any) {
-    if (approvingRef.current) return false
+    if (approvingRef.current || !canRequestChangeApproval(co)) return false
     approvingRef.current = co.id
     setApprovingId(co.id)
     try {
-      return await handleSave({
-        ...co,
-        originalStatus: co.status,
-        status: 'approved',
-        approval_method: co.approval_method || 'verbal',
-        approved_at: co.approved_at || new Date().toISOString()
-      })
+      return await handleSave(verbalApproval(co))
     } finally {
       approvingRef.current = null
       setApprovingId(null)
@@ -186,6 +179,7 @@ export default function ChangeOrdersSection({ contact, userId, changeOrders = []
   // lands back here via realtime/refresh and folds into the next
   // invoice through contractTotals().
   async function handleGetSignature(co: any) {
+    if (!canRequestChangeApproval(co)) return
     const end = startSend(sendKey.changeOrderSignature(co.id))
     if (!end) return
     let minted = false
@@ -408,6 +402,7 @@ function Row({ co, readOnly, busy = false, onEdit, onApprove, onGetSignature, on
   const isVoid = co.status === 'void'
   const isDraft = co.status === 'draft'
   const editable = !protectedChangeOrder(co)
+  const canApprove = canRequestChangeApproval(co)
   const amt = Number(co.amount || 0)
   const isCredit = amt < 0
 
@@ -440,6 +435,11 @@ function Row({ co, readOnly, busy = false, onEdit, onApprove, onGetSignature, on
           {co.status === 'sent' && <Tag tone="gold">Sent</Tag>}
           {co.status === 'rejected' && <Tag tone="red">Rejected</Tag>}
         </div>
+        {editable && !readOnly && co.status === 'rejected' && (
+          <div style={{ marginTop: 6, color: 'var(--v3-text-muted)', fontSize: 12 }}>
+            Edit and save as draft before sending again.
+          </div>
+        )}
       </div>
       <div style={{
         fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 700,
@@ -452,12 +452,12 @@ function Row({ co, readOnly, busy = false, onEdit, onApprove, onGetSignature, on
       </div>
       {!readOnly && (editable || isApproved) && (
         <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 4 }}>
-          {editable && (
+          {canApprove && (
             <IconBtn onClick={onGetSignature} disabled={busy} aria-busy={busy || undefined} aria-label="Send for signature" title="Get signature">
               <Share2 size={12} aria-hidden="true" />
             </IconBtn>
           )}
-          {editable && (
+          {canApprove && (
             <IconBtn onClick={onApprove} disabled={busy} aria-busy={busy || undefined} aria-label="Approve change order" title="Mark approved (verbal)">
               <Check size={12} aria-hidden="true" />
             </IconBtn>

@@ -641,7 +641,7 @@ export default function Capture() {
         }
       }
       const result = await commitCapture({ intent: it, userId: user.id, contacts: roster, paymentId: attempt?.id, paidOn: attempt?.paidOn })
-      void refreshAfterCapture(queryClient, user.id, it.job_id ?? null)
+      void refreshAfterCapture(queryClient, user.id, it.job_id ?? null, it.kind === 'payment')
       hapticSuccess()
       // Where it went, never the model's instruction ("Save a note").
       toastSuccess(result.toast, savedWhere(it, roster.find((c) => c.id === it.job_id) ?? null))

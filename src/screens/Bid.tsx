@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Sparkles, Copy, Check, FileText, Briefcase, BookmarkPlus, Star, Trash2, X } from 'lucide-react'
@@ -10,10 +11,13 @@ import { JOB_TYPES } from '../lib/jobTypes.ts'
 import { toastSuccess, toastError } from '../lib/toast.ts'
 import { hapticMedium, hapticSuccess } from '../lib/haptics.ts'
 import { useFhMotion } from '../lib/motion.ts'
-import { supabase } from '../lib/supabase.ts'
+import { getActiveOrgId, supabase } from '../lib/supabase.ts'
 import { useClientsBundle, useEstimateTemplates, useInvalidateEstimateTemplates } from '../lib/queries.ts'
-import { useOrgScope } from '../lib/orgScope.ts'
-import { createQuote } from '../lib/quotes.ts'
+import { useMembership } from '../contexts/MembershipContext.tsx'
+import { estimateDraftKey } from './estimates/estimateDraft.ts'
+import { invalidateAfterQuoteWrite } from '../lib/quotes.ts'
+import { draftAttempt, saveQuoteDraft, type DraftAttempt } from './estimates/quoteDraft.ts'
+import { lineTotal } from '../lib/quoteMoney.ts'
 import { newQuoteDefaults } from '../lib/quoteDefaults.ts'
 import { recordRoute } from '../lib/records.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
@@ -22,7 +26,7 @@ import SectionHeader from '../components/v3/SectionHeader.tsx'
 import { FilterPill, Eyebrow } from '../components/v3'
 import { useArmedId } from '../lib/secondTap.ts'
 import ScopeAssist from './estimates/ScopeAssist.tsx'
-import CostEditor from './estimates/CostEditor.tsx'
+import CostEditor, { editableCosts, type CostRows } from './estimates/CostEditor.tsx'
 import { normalizeBid, priceWork, type CostBasis } from './estimates/estimatePricing.ts'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { useActiveCompany } from '../lib/queries.ts'
@@ -33,19 +37,50 @@ import QuoteLibrary from './estimates/QuoteLibrary.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
 import { plainError } from '../lib/serviceErrors.ts'
 import DraftRestored from '../components/DraftRestored.tsx'
-import { useEditDraft } from '../lib/useEditDraft.ts'
+import { keepEdit, useEditDraft } from '../lib/useEditDraft.ts'
 
 
 // White-label: internal-only tool but no app-attributable phrasing
 // just in case any of the output is shown to a customer downstream.
 const SYSTEM = `You are an estimating assistant for a contractor's business. Given a scope description, return JSON with: summary (short customer facing title), line_items (array of {name, qty, unit, rate_low, rate_high, notes}), assumptions (array of strings), risks (array of strings). Rates are unit costs before profit. Use positive quantities and valid cost ranges. Never include internal prices, margin, instructions or job notes in the summary, names or units. Do not infer dimensions from site observations. Flag any uncertain quantities under assumptions. Use rates from the provided rate card when possible. Tailor line items to the job_type category provided (new build, renovation, addition, kitchen, bath, concrete, outdoor living, insurance, roofing). Never mention any platform, app, or tool by name in your output. Return ONLY JSON.`
 
-function money(n: any) { return Number(n || 0).toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }) }
+function money(value: unknown) {
+  const amount = Number(value || 0)
+  return amount.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: Number.isInteger(amount) ? 0 : 2 })
+}
 function formatThousands(n: any) { return Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 0 }) }
 function capitalize(s: any) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : '' }
 
+type BidResult = ReturnType<typeof normalizeBid> & { inputs: string; needsReview?: boolean }
+
+const EMPTY_ESTIMATE = {
+  scope: '', jobType: '', clientName: '', marginPct: 25, basis: 'midpoint' as CostBasis,
+  picks: [] as string[], bid: null as BidResult | null, attempt: null as DraftAttempt | null,
+  costRows: null as CostRows | null
+}
+
 export default function Bid() {
   const { user } = useAuth()
+  const membership = useMembership()
+  const draftKey = estimateDraftKey(user?.id, membership)
+  if (!draftKey) {
+    if (!membership.loading && membership.error) {
+      return <DataErrorState title="Could not load workspace" onRetry={membership.refresh} />
+    }
+    return <div role="status">Loading workspace…</div>
+  }
+  // Reset review state, pending voice input and photos on every switch.
+  return <BidWorkspace key={draftKey} draftKey={draftKey} orgId={membership.orgId} />
+}
+
+function BidWorkspace({ draftKey, orgId }: { draftKey: string; orgId: string | null }) {
+  const { user } = useAuth()
+  const mounted = useRef(true)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  const isCurrent = () => mounted.current && getActiveOrgId() === orgId
   const { profile, refresh: refreshProfile } = useProfile()
   const company = useActiveCompany()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -70,26 +105,24 @@ export default function Bid() {
   // Deleting a template takes a second tap on the same button (D57).
   const deleteTap = useArmedId()
   const navigate = useNavigate()
-  // The scope, job type and client being written stay on the device until
-  // the estimate becomes a quote, so a reload keeps them (D23).
-  const estimate = useEditDraft('estimate', { scope: '', jobType: '', clientName: '', marginPct: 25, basis: 'midpoint' as CostBasis }, { from: 'estimate' })
-  const { scope, jobType, clientName, marginPct, basis } = estimate.form
+  const queryClient = useQueryClient()
+  const saving = useRef(false)
+  const estimate = useEditDraft(draftKey, EMPTY_ESTIMATE, { from: draftKey })
+  const { scope, jobType, clientName, marginPct, basis, bid, picks, attempt, costRows } = estimate.form
+  const editingCosts = costRows !== null
+  const setBid = (value: BidResult) => estimate.set('bid', value)
   const setScope = (value: string) => estimate.set('scope', value)
   const setJobType = (value: string) => estimate.set('jobType', value)
   const setClientName = (value: string) => estimate.set('clientName', value)
   const setMarginPct = (value: number) => estimate.set('marginPct', value)
   const setBasis = (value: CostBasis) => estimate.set('basis', value)
-  const [editingCosts, setEditingCosts] = useState(false)
   const [reviewed, setReviewed] = useState(false)
   const [generating, setGenerating] = useState(false)
-  const [bid, setBid] = useState<any>(null)
   const [err, setErr] = useState('')
-  const [picks, setPicks] = useState<any[]>([])
   const [copied, setCopied] = useState(false)
   const [pushing, setPushing] = useState(false)
   // The quote the bid becomes needs a client (SPEC D59): typed here, picked
   // from the roster by name, or made in place when the name matches nobody.
-  const orgId = useOrgScope(user?.id)
   const { data: clientsBundle } = useClientsBundle(user?.id)
   const clients = clientsBundle?.clients ?? []
   // Templates library (migration 024). Loaded via TanStack Query and
@@ -135,9 +168,13 @@ export default function Bid() {
   const total = useMemo(() => bid ? priceWork(bid.line_items, marginPct, basis) : null, [bid, marginPct, basis])
   const inputs = JSON.stringify([scope, jobType, picks])
   const changed = bid && inputs !== bid.inputs
-  const canExport = !editingCosts && ((!bid?.needsReview && !changed) || reviewed)
+  const canExport = !generating && !editingCosts && ((!bid?.needsReview && !changed) || reviewed)
 
   function buildFromRates() {
+    if (picks.some(t => !userRates[t])) {
+      toastError('Check your trades', 'One rate could not be loaded. Choose trades again.')
+      return
+    }
     if (!picks.length) {
       toastError('Choose at least one trade', 'Select work under Trades on job.')
       return
@@ -155,17 +192,15 @@ export default function Bid() {
     }
     setErr('')
     setReviewed(false)
-    setEditingCosts(true)
+    estimate.set('costRows', editableCosts(draft.line_items))
     setBid({ ...draft, inputs, needsReview: true })
   }
 
   async function generate() {
-    if (!scope.trim()) return
+    if (!scope.trim() || generating || editingCosts || pushing) return
     setGenerating(true)
     setReviewed(false)
-    setEditingCosts(false)
     setErr('')
-    setBid(null)
     try {
       const rateText = Object.keys(userRates)
         .map((k) => `${k}: $${userRates[k].low} to $${userRates[k].high} per ${userRates[k].unit}`)
@@ -178,6 +213,7 @@ export default function Bid() {
         }],
         maxTokens: 1400
       })
+      if (!isCurrent()) return
       const text = res?.content?.[0]?.text || ''
       const match = text.match(/\{[\s\S]*\}/)
       if (match) {
@@ -194,6 +230,7 @@ export default function Bid() {
         setErr('AI returned no structured quote')
       }
     } catch (e: any) {
+      if (!isCurrent()) return
       console.error('[bid] generate failed:', e)
       setErr(plainError(e, 'The quote could not be made. Try again.'))
     } finally {
@@ -202,81 +239,43 @@ export default function Bid() {
   }
 
   function togglePick(t: any) {
-    setPicks((p) => p.includes(t) ? p.filter((x) => x !== t) : [...p, t])
+    if (!pushing) estimate.set('picks', picks.includes(t) ? picks.filter(x => x !== t) : [...picks, t])
   }
 
   // Draft only. Sending requires a separate action in the quote editor.
   async function pushToJob() {
-    if (!bid || !total || !user?.id || pushing || !canExport) return
+    if (!bid || !total || !user?.id || !isCurrent() || saving.current || !canExport) return
     const name = clientName.trim()
     if (!name) {
       toastError('Name the customer first', 'Type who this quote is for. A new name makes a new customer.')
       return
     }
+    saving.current = true
     setPushing(true)
     try {
-      const recommendedPrice = total.price
-      const jobTitle = bid.summary
-        || (jobType ? `${capitalize(jobType)} project` : 'New quote')
-
-      // 1. The client: an existing one by name, or a new row.
-      let clientId = clients.find((c: any) => String(c.name || '').trim().toLowerCase() === name.toLowerCase())?.id as string | undefined
-      if (!clientId) {
-        const { data: made, error: clErr } = await supabase
-          .from('fh_clients')
-          .insert({ user_id: user.id, org_id: orgId || null, name })
-          .select('id')
-          .single()
-        if (clErr) throw clErr
-        clientId = (made as { id: string }).id
+      const input = {
+        userId: user.id, orgId, name, jobType: jobType || null, pricing: total,
+        title: bid.summary || (jobType ? `${capitalize(jobType)} project` : 'New quote'),
+        section: TRADE_LABELS[picks[0]] || 'Scope'
       }
-
-      // Only reviewed line descriptions and quantities belong in the draft.
-      // Dictation, internal costing, risk notes and assumptions stay private.
-      const quote = await createQuote({
-        userId: user.id,
-        orgId: orgId || '',
-        clientId,
-        title: jobTitle,
-        scopeText: total.items.map(row => `${row.name} (${row.qty} ${row.unit})`).join('\n'),
-        jobType: jobType || null,
-        // The default payment terms and expiry from Settings, as every other
-        // way of making a quote copies them (flows-sales-1).
-        ...newQuoteDefaults(profile?.preferences)
-      })
-
-      // 3. One fh_quote_items row per AI line item, on the quote.
-      const items = total.items.map((r, idx) => ({
-        user_id: user.id,
-        quote_id: quote.id,
-        contact_id: null,
-        section: TRADE_LABELS[picks[0]] || 'Scope',
-        description: r.name,
-        qty: r.qty,
-        unit: r.unit || null,
-        rate: r.rate,
-        amount: r.amount,
-        is_optional: false,
-        is_excluded: false,
-        sort_order: idx
-      })).filter((row: any) => row.rate > 0 || row.amount > 0)
-
-      if (items.length > 0) {
-        const { error: iErr } = await supabase.from('fh_quote_items').insert(items)
-        if (iErr) throw iErr
-      }
-
+      const next = draftAttempt(input, newQuoteDefaults(profile?.preferences), attempt)
+      // Store IDs before the first network request, even if the tab closes
+      // before React's next effect runs. A retry reuses this exact request.
+      estimate.set('attempt', next)
+      keepEdit(draftKey, { ...estimate.form, attempt: next }, EMPTY_ESTIMATE, draftKey)
+      const saved = await saveQuoteDraft(input, next, isCurrent)
+      if (!isCurrent()) return
+      invalidateAfterQuoteWrite(queryClient, saved)
       hapticSuccess()
       estimate.done()
-      toastSuccess(
-        'Pushed to a new quote',
-        `${items.length} line item${items.length === 1 ? '' : 's'} added, ${money(recommendedPrice)}`
-      )
-      navigate(recordRoute('quote', quote.id))
-    } catch (e: any) {
-      console.error('[bid] pushToJob failed:', e)
-      toastError("Couldn't create the quote from this draft", plainError(e, 'Try again.'))
+      toastSuccess('Pushed to a new quote',
+        `${total.items.length} line item${total.items.length === 1 ? '' : 's'} added, ${money(total.price)}`)
+      navigate(recordRoute('quote', saved.quoteId))
+    } catch (e: unknown) {
+      if (!isCurrent()) return
+      toastError('Could not confirm your quote', plainError(e, 'Your draft stays here. Retry to check saved items.'))
     } finally {
+      saving.current = false
       setPushing(false)
     }
   }
@@ -318,6 +317,10 @@ export default function Bid() {
   // from there as if they'd just generated it.
   function loadTemplate(t: any) {
     if (generating || pushing) return
+    if (editingCosts) {
+      toastError('Finish editing costs first', 'Update your price or cancel before loading another template.')
+      return
+    }
     // Templates hold saved model output, so normalize them the same way.
     const draft = normalizeBid({ summary: t.description || t.name, line_items: t.line_items })
     if (!priceWork(draft.line_items, marginPct, basis)) {
@@ -325,10 +328,10 @@ export default function Bid() {
       return
     }
     const nextScope = `Loaded from template: ${t.name}`
-    setEditingCosts(false)
+    estimate.set('costRows', null)
     setReviewed(false)
     setErr('')
-    setPicks([])
+    estimate.set('picks', [])
     setBid({ ...draft, inputs: JSON.stringify([nextScope, t.job_type || '', []]) })
     setJobType(t.job_type || '')
     setScope(nextScope)
@@ -595,7 +598,7 @@ export default function Bid() {
         <SectionHeader label="Scope" />
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 4 }}>
-          {estimate.restored && <DraftRestored onDiscard={() => { estimate.discard(); setReviewed(false) }} />}
+          {!pushing && estimate.restored && <DraftRestored onDiscard={() => { estimate.discard(); setReviewed(false) }} />}
           <ScopeAssist disabled={generating || pushing} onAdd={(text, target) => {
             if (text) setScope([scope.trim(), text].filter(Boolean).join('\n'))
             if (target !== null) setMarginPct(target)
@@ -605,6 +608,7 @@ export default function Bid() {
           <textarea
             aria-label="Quote scope"
             value={scope}
+            disabled={pushing}
             onChange={(e) => { setScope(e.target.value); setReviewed(false) }}
             rows={5}
             placeholder="Describe work, quantities and materials."
@@ -630,6 +634,7 @@ export default function Bid() {
             <select
               id="estimate-job-type"
               value={jobType}
+              disabled={pushing}
               onChange={(e) => { setJobType(e.target.value); setReviewed(false) }}
               style={{ width: '100%', minHeight: 48, padding: '12px', border: '1px solid var(--v3-border-strong)', borderRadius: 10, background: 'var(--v3-surface)', color: 'var(--v3-text)', fontFamily: 'var(--font-body)', fontSize: 16 }}
             >
@@ -677,6 +682,7 @@ export default function Bid() {
               max={50}
               step={1}
               value={marginPct}
+              disabled={pushing}
               aria-valuetext={`${marginPct}%`}
               onChange={(e) => { setMarginPct(Number(e.target.value)); setReviewed(false) }}
               style={{ width: '100%', minHeight: 44, margin: 0, accentColor: 'var(--v3-primary)' }}
@@ -701,7 +707,7 @@ export default function Bid() {
             type="button"
             whileTap={{ scale: 0.98 }}
             onClick={() => { hapticMedium(); generate() }}
-            disabled={!scope.trim() || generating || pushing}
+            disabled={!scope.trim() || generating || pushing || editingCosts}
             style={{
               marginTop: 4,
               padding: '12px 16px',
@@ -735,7 +741,7 @@ export default function Bid() {
             {generating ? 'Generating quote…' : 'Generate quote'}
           </motion.button>
 
-          <button type="button" className="fh-rate-button" disabled={generating || pushing} onClick={buildFromRates}>Build from rate card</button>
+          <button type="button" className="fh-rate-button" disabled={generating || pushing || editingCosts} onClick={buildFromRates}>Build from rate card</button>
 
           {/* Error block, graceful degradation */}
           {err && (
@@ -783,7 +789,7 @@ export default function Bid() {
                 <button
                   type="button"
                   onClick={saveAsTemplate}
-                  disabled={savingTemplate || editingCosts}
+                  disabled={savingTemplate || editingCosts || generating}
                   title="Save this quote as a reusable template"
                   style={{
                     display: 'inline-flex',
@@ -808,7 +814,7 @@ export default function Bid() {
                 <button
                   type="button"
                   onClick={copyEstimate}
-                  disabled={editingCosts}
+                  disabled={editingCosts || generating}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -832,6 +838,7 @@ export default function Bid() {
                   type="text"
                   list="fh-bid-clients"
                   value={clientName}
+                  disabled={pushing}
                   onChange={(e) => setClientName(e.target.value)}
                   placeholder="Customer name"
                   aria-label="Customer for the quote"
@@ -916,19 +923,21 @@ export default function Bid() {
               </div>
               {basis === 'midpoint' && total.highMargin < marginPct &&
                 <span>Use high cost to keep {marginPct}% margin if costs reach {money(total.high)}.</span>}
+              {attempt && !pushing && <span role="status">Last save unconfirmed. Retry unchanged to check that draft. Editing prices or customer starts a new quote.</span>}
               {changed && <span role="alert">Scope or trades changed. Review quantities or generate again.</span>}
               <span>Check costs before pushing. Only item names, quantities, units, title and selling prices go into your draft.</span>
               {!editingCosts && <div className="fh-scope-actions">
-                <button type="button" disabled={pushing} onClick={() => { setEditingCosts(true); setReviewed(false) }}>Edit costs</button>
+                <button type="button" disabled={pushing || generating} onClick={() => { estimate.set('costRows', editableCosts(bid.line_items)); setReviewed(false) }}>Edit costs</button>
                 {(bid.needsReview || changed) && <label style={{ display: 'flex', alignItems: 'center', minHeight: 44, gap: 8 }}>
                   <input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} />
                   I checked these items
                 </label>}
               </div>}
             </div>
-            {editingCosts && <CostEditor lines={bid.line_items} onCancel={() => setEditingCosts(false)} onSave={line_items => {
+            {costRows && <CostEditor rows={costRows} onChange={rows => estimate.set('costRows', rows)}
+              margin={marginPct} basis={basis} onCancel={() => estimate.set('costRows', null)} onSave={line_items => {
               setBid({ ...bid, line_items, needsReview: true })
-              setEditingCosts(false)
+              estimate.set('costRows', null)
               setReviewed(false)
             }} />}
 
@@ -995,9 +1004,9 @@ export default function Bid() {
                         </div>
                       )}
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginLeft: 'auto' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginLeft: 'auto', minWidth: 0, flexWrap: 'wrap' }}>
                       <span className="fh-bid-line__qty" style={{
-                        flexShrink: 0,
+                        overflowWrap: 'anywhere',
                         fontFamily: 'var(--font-body)',
                         fontSize: 12,
                         color: 'var(--v3-text-muted)',
@@ -1006,13 +1015,13 @@ export default function Bid() {
                         {li.qty || 1} {li.unit}
                       </span>
                       <span className="fh-bid-line__range" style={{
-                        flexShrink: 0,
+                        overflowWrap: 'anywhere',
                         fontFamily: 'var(--font-display)',
                         fontSize: 14,
                         color: 'var(--v3-text)',
                         fontVariantNumeric: 'tabular-nums'
                       }}>
-                        {money((li.rate_low || 0) * (li.qty || 1))} to {money((li.rate_high || 0) * (li.qty || 1))}
+                        {money(lineTotal(li.qty, li.rate_low))} to {money(lineTotal(li.qty, li.rate_high))}
                       </span>
                     </div>
                   </motion.div>

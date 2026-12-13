@@ -50,6 +50,7 @@ export default function PaymentHistoryBlock({ payments = [] }: { payments?: any[
       {payments.map((p, i) => (
         <li
           key={p.id || i}
+          className="fh-doc-ledger-row"
           style={{
             display: 'grid',
             gridTemplateColumns: '110px 1fr auto',

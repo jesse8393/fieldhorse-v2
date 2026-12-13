@@ -35,6 +35,19 @@ describe('Quote pricing', () => {
     expect(priceWork(normalizeBid({ line_items: [null] }).line_items, 25, 'high')).toBeNull()
   })
 
+  it('rounds half cents the same way as quote lines and protects the target', () => {
+    const line = { ...slab, qty: 1, rate_low: 1.005, rate_high: 1.005 }
+    expect(priceWork([line], 50, 'high')).toMatchObject({ low: 1.01, high: 1.01, price: 3, profit: 1.99 })
+    expect(priceWork([{ ...line, rate_low: 0.5, rate_high: 0.51 }], 50, 'midpoint')).toMatchObject({ cost: 0.51, price: 2 })
+  })
+
+  it('rejects invalid supplied rates and quantities instead of guessing a number', () => {
+    for (const invalid of [{ qty: '2 or 3' }, { rate_low: 'unknown' }, { rate_high: '4 to 6' }, { qty: '1,5' }]) {
+      const parsed = normalizeBid({ line_items: [{ ...slab, ...invalid }] })
+      expect(priceWork(parsed.line_items, 25, 'midpoint')).toBeNull()
+    }
+  })
+
   it('supports formatted money, single rates and description aliases', () => {
     const result = normalizeBid({ summary: {}, risks: [null, 'Access'], line_items: [{ description: 'Cabinets', qty: '2', rate_high: '$1,400' }] })
     expect(result).toMatchObject({ summary: '', risks: ['Access'] })
@@ -48,7 +61,7 @@ describe('Voice scope review', () => {
     expect(splitVoiceNote('Concrete 25 percent margin')).toEqual({ text: 'Concrete', target: 25 })
   })
   it('never applies a deposit, ambiguous target or unsupported percentage as margin', () => {
-    for (const text of ['30% deposit', '60% margin', '20% margin or 30% margin', '15% markup']) {
+    for (const text of ['30% deposit', '60% margin', '20% margin or 30% margin', '15% markup', '32.25% margin']) {
       expect(splitVoiceNote(text)).toEqual({ text, target: null })
     }
   })

@@ -126,3 +126,22 @@ describe('document dates in the company time zone', () => {
     expect(buildPortalView(payload, new Date('2026-12-10T06:00:00Z')).expired).toBe(true)
   })
 })
+
+describe('the current invoice and contract balance', () => {
+  it('keeps a standalone amount due visible even without a contract balance', () => {
+    const out = text(renderToStaticMarkup(createElement(InvoiceTemplate as any, {
+      contact: { id: 'example' }, showContractPosition: false, thisInvoice: 250, balanceRemaining: 0
+    })))
+    expect(out).toContain('Amount due')
+    expect(out).toContain('$250.00')
+    expect(out).not.toContain('Paid in full')
+  })
+
+  it('never requests payment on a settled draw when work remains unbilled', () => {
+    const out = text(renderToStaticMarkup(createElement(InvoiceTemplate as any, {
+      contact: { id: 'example' }, contractTotal: 2000, previouslyPaid: 500, thisInvoice: 0, balanceRemaining: 1500
+    })))
+    expect(out).toContain('Paid in full')
+    expect(out).not.toContain('How to pay')
+  })
+})

@@ -67,8 +67,17 @@ describe('Today planning prompts', () => {
     expect(quotes[0].id).toBe('newer')
   })
 
+  it('counts local days, not elapsed hours, and drops incomplete quote links', () => {
+    const at = new Date(2026, 2, 9, 6)
+    const lateFriday = new Date(2026, 2, 6, 22).toISOString()
+    const eligible = { ...quote, sentAt: lateFriday }
+    expect(todayBrief({ ...input, now: at, quotes: [eligible] })[0].detail).toContain('Sent 3 days ago')
+    expect(todayBrief({ ...input, now: at, quotes: [{ ...eligible, id: '' }] })).toEqual([])
+    expect(todayBrief({ ...input, now: at, quotes: [{ ...eligible, sentAt: '2026-03-02' }] })).toEqual([])
+  })
+
   it('excludes unviewed, recent, week old, broken and previously surfaced quotes', () => {
-    const quotes = [{ ...quote, viewed: false }, ...[null, 'broken', '2026-05-02T08:31:00', '2026-04-28T08:30:00'].map(sentAt => ({ ...quote, sentAt }))]
+    const quotes = [{ ...quote, viewed: false }, ...[null, 'broken', '2026-05-03T08:31:00', '2026-04-28T08:30:00'].map(sentAt => ({ ...quote, sentAt }))]
     expect(todayBrief({ ...input, quotes })).toEqual([])
     const action = { recordId: quote.id, recordKind: 'quote' } as HomeNextAction
     for (const existing of [{ waiting: [quote] }, { seeAll: [action] }, { tomorrow: [{ ...tomorrow, contactId: null, quoteId: quote.id }] }]) {

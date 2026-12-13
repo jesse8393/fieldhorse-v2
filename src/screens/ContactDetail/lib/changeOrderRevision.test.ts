@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { contractTotals } from '../../../lib/invoices.ts'
-import { changeOrderErrors, changeOrderForm, protectedChangeOrder } from './changeOrderRevision.ts'
+import {
+  canRequestChangeApproval, changeOrderApproval, changeOrderErrors, changeOrderForm,
+  protectedChangeOrder, verbalApproval
+} from './changeOrderRevision.ts'
 
 const signed = Object.freeze({
   id: 'co1', sequence_number: 1, title: 'Footing', description: 'Add concrete',
@@ -10,6 +13,43 @@ const signed = Object.freeze({
 })
 
 describe('change order approvals', () => {
+  it('offers approval only for a draft or an open order', () => {
+    for (const status of ['draft', 'sent']) {
+      expect(canRequestChangeApproval({ status })).toBe(true)
+      expect(canRequestChangeApproval({ ...signed, status })).toBe(false)
+    }
+    for (const status of ['rejected', 'approved', 'void']) {
+      expect(canRequestChangeApproval({ status })).toBe(false)
+    }
+  })
+
+  it.each(['draft', 'sent', 'rejected'])('removes hidden approval details when saving as %s', status => {
+    const order = { ...signed, status, approved_at: null }
+    expect(changeOrderApproval(order)).toEqual({
+      approval_method: null, approved_by_name: null, approved_at: null
+    })
+    expect(changeOrderForm(order)).toMatchObject({
+      approval_method: '', approved_by_name: '', approved_at: null
+    })
+  })
+
+  it('records a quick approval as verbal even when stale signature fields remain in storage', () => {
+    const order = { ...signed, status: 'sent', approved_at: null }
+    const approved = verbalApproval(order)
+    expect(approved).toMatchObject({
+      originalStatus: 'sent', status: 'approved', updated_at: signed.updated_at
+    })
+    expect(changeOrderApproval(approved)).toEqual({
+      approval_method: 'verbal', approved_by_name: null, approved_at: expect.any(String)
+    })
+  })
+
+  it('preserves an explicit approval and its timestamp', () => {
+    expect(changeOrderApproval(signed)).toEqual({
+      approval_method: 'signature_typed', approved_by_name: 'Customer', approved_at: signed.approved_at
+    })
+  })
+
   it('locks recorded, signed and voided approvals', () => {
     expect(protectedChangeOrder({ status: 'approved' })).toBe(true)
     expect(protectedChangeOrder({ ...signed, status: 'void' })).toBe(true)

@@ -10,6 +10,7 @@ import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite, HomeWaitingQ
 import { clockTime, dayHeadline, nightHeadline, type LeftToDo } from './todayHeadline.ts'
 import { dayWindows, resolveTheme } from './themeMode.ts'
 import { hourlyStrip, weatherLabel, workWindow } from './weather.ts'
+import { visitsOnDay } from './scheduleRange.ts'
 import { addDaysYmd } from './dates.ts'
 import { moneyCents } from './format.ts'
 import { shiftCount, shiftTotalsLine } from './shiftSummary.ts'
@@ -244,11 +245,12 @@ export function saleVisitDetail(item: HomeTodayOnSite): string | null {
 // The queries ask for one local day each, from the clock at fetch time,
 // so a bundle cached at 9 pm lists yesterday as today and today as
 // tomorrow when it is read at 6:30 the next morning. Both lists are read
-// as one here and every visit is placed by its own local start day: on
-// today, on tomorrow, or nowhere. A visit with no start stays where its
+// as one here. Carry work across midnight when its end falls after
+// today's start. A visit with no start stays where its
 // query put it, and one listed twice counts once.
 function placeByDay(bundle: HomeDashboardBundle, now: Date): { day: HomeTodayOnSite[]; tomorrow: HomeTodayOnSite[] } {
   const todayKey = dayKey(now)
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const tomorrowKey = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))
   const day: HomeTodayOnSite[] = []
   const tomorrow: HomeTodayOnSite[] = []
@@ -260,7 +262,7 @@ function placeByDay(bundle: HomeDashboardBundle, now: Date): { day: HomeTodayOnS
       const start = parse(item.startAt)
       const key = Number.isNaN(start) ? null : dayKey(new Date(start))
       if (key === null) own.push(item)
-      else if (key === todayKey) day.push(item)
+      else if (key === todayKey || (start < midnight && parse(item.endAt) > midnight)) day.push(item)
       else if (key === tomorrowKey) tomorrow.push(item)
     }
   }
@@ -438,24 +440,16 @@ function pad2(n: number): string {
 
 /**
  * Seven days, Sunday to Saturday around today, each with its number of
- * visits. A visit counts on the local day it starts; rows with no start
- * or from another week are left out, so a range query that returns more
- * than the week still counts right.
+ * visits. Count each day an overnight visit touches, as on Schedule.
  */
-export function weekStrip(visits: { start_at?: string | null }[], now: Date): WeekStripDay[] {
+export function weekStrip(visits: { start_at?: string | null; end_at?: string | null }[], now: Date): WeekStripDay[] {
   const first = startOfWeekSunday(now)
   const todayKey = dayKey(now)
-  const counts = new Map<string, number>()
-  for (const visit of visits) {
-    const start = parse(visit.start_at)
-    if (Number.isNaN(start)) continue
-    const key = dayKey(new Date(start))
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-  }
+  const rows = visits.map(v => ({ start_at: v.start_at ?? null, end_at: v.end_at }))
 
   return Array.from({ length: 7 }, (_, i) => {
     const date = new Date(first.getFullYear(), first.getMonth(), first.getDate() + i)
-    const count = counts.get(dayKey(date)) ?? 0
+    const count = visitsOnDay(rows, date).length
     const today = dayKey(date) === todayKey
     const countText = count === 0 ? 'None' : `${count} ${count === 1 ? 'visit' : 'visits'}`
     const spoken = count === 0 ? 'no visits' : countText

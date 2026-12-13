@@ -66,6 +66,8 @@ export type OutboxEntry = {
   path?: string
   blob?: Blob
   contentType?: string
+  /** Storage acknowledged the photo. Only its database row remains. */
+  uploaded?: boolean
   created_at: string
   // Failed replays so far, and the time (epoch ms) before which the next
   // automatic replay waits. Both grow on every retryable failure.
@@ -151,12 +153,16 @@ async function allEntries(): Promise<OutboxEntry[]> {
 
 // Returns false when the entry could NOT be parked (queue full or IDB
 // unavailable) so callers can report failure instead of a false "saved".
-async function putEntry(e: OutboxEntry): Promise<boolean> {
+async function putEntry(e: OutboxEntry, stillCurrent?: () => boolean): Promise<boolean> {
   try {
     // Count, don't load: getAll() would deserialize every queued photo
     // Blob just to compare a length, a growing stall per offline photo.
-    if ((await store.count()) >= MAX_ITEMS) return false
+    if ((await store.count()) >= MAX_ITEMS || stillCurrent?.() === false) return false
     await store.put(e)
+    if (stillCurrent?.() === false) {
+      await deleteEntry(e.key)
+      return false
+    }
     emit()
     return true
   } catch {
@@ -374,6 +380,13 @@ export async function resilientUpdate(
   })
 }
 
+// Compression and uploads can outlive sign out. Keep an old batch from
+// repopulating a cleared queue on a shared device.
+export function photoSession(): () => boolean {
+  const started = generation
+  return () => generation === started
+}
+
 /**
  * Photo that survives dead zones: storage upload + fh_job_files row as
  * one queue entry. The Blob lives in IndexedDB until it syncs.
@@ -385,14 +398,25 @@ export async function queuePhoto(args: {
   contentType: string
   row: Record<string, any>
   userId?: string | null
+  uploaded?: boolean
 }): Promise<boolean> {
-  return putEntry({
-    key: newId(), kind: 'photo',
+  const stillCurrent = photoSession()
+  const row = withWorkspace(args.row)
+  const userId = await ownerForNewEntry(args.userId, { row })
+  const ok = await putEntry({
+    // One queue entry per photo. Retrying a lost response must not add
+    // another thumbnail, inflate the queue count or change the upload path.
+    key: args.row.id ? `photo:${userId}:${args.row.id}` : newId(), kind: 'photo',
     bucket: args.bucket, path: args.path, blob: args.blob,
-    contentType: args.contentType, row: withWorkspace(args.row),
-    created_at: queuedAt(), attempts: 0,
-    userId: await ownerForNewEntry(args.userId, { row: args.row })
-  })
+    contentType: args.contentType, row,
+    uploaded: args.uploaded, created_at: queuedAt(), attempts: 0, userId
+  }, stillCurrent)
+  // A server timeout can happen while the phone still reports online.
+  // In that case there may never be an 'online' event to restart the queue.
+  if (ok && typeof navigator !== 'undefined' && navigator.onLine !== false && !retryTimer) {
+    scheduleRetry(Date.now() + retryDelayMs(1))
+  }
+  return ok
 }
 
 /**
@@ -446,6 +470,19 @@ export function drainOutcome(error: unknown, status?: number): DrainOutcome {
   return 'dropped'
 }
 
+// Storage can return a string statusCode, or reject outright without an
+// HTTP response. An interrupted upload must keep the only copy of the image.
+export function photoOutcome(error: unknown, status?: number): DrainOutcome {
+  if (!error) return 'ok'
+  const err = error as { statusCode?: unknown; name?: string; message?: string }
+  const reported = Number(err.statusCode)
+  const http = httpStatus(error, status)
+  const code = Number.isInteger(reported) && reported >= 400 && reported <= 599 && (http === undefined || http === 400) ? reported : http
+  if (code === undefined && (/AbortError|TimeoutError|StorageUnknownError/.test(err.name ?? '') ||
+      /timed? ?out|network connection was lost|connection reset|request aborted/i.test(err.message ?? ''))) return 'retry'
+  return drainOutcome(error, code)
+}
+
 // Exponential wait between automatic replays of one entry: about 5 s
 // after the first failure, doubling, capped at five minutes. The random
 // spread keeps many phones from retrying a recovering server together.
@@ -490,26 +527,27 @@ async function drainEntry(e: OutboxEntry): Promise<DrainOutcome> {
     return drainOutcome(error, status)
   }
   if (e.kind === 'photo' && e.bucket && e.path && e.blob && e.row) {
-    const { error: upErr } = await supabase.storage
-      .from(e.bucket)
-      .upload(e.path, e.blob, { upsert: true, contentType: e.contentType || 'image/jpeg' })
-    if (upErr) {
-      // No signal, a busy server or an expired token: keep the entry,
-      // image included, and try again later.
-      const outcome = drainOutcome(upErr)
-      if (outcome !== 'dropped') return outcome
-      // A real refusal (413 too large / RLS / missing bucket): the
-      // object never landed, so DON'T write the fh_job_files row, that
-      // would orphan a DB row pointing at storage that doesn't exist.
-      console.warn('[fieldhorse] outbox photo upload failed permanently, dropping entry', upErr)
-      return 'dropped'
+    const started = generation
+    try {
+      if (!e.uploaded) {
+        const { error } = await supabase.storage
+          .from(e.bucket)
+          .upload(e.path, e.blob, { upsert: true, contentType: e.contentType || 'image/jpeg' })
+        if (error) return photoOutcome(error)
+        if (started !== generation) return 'signin'
+        // A restart during the metadata write should resume there. Keep
+        // the blob available as a local preview until both steps finish.
+        e.uploaded = true
+        await rescheduleEntry(e)
+      }
+      if (started !== generation) return 'signin'
+      const { error, status } = await db
+        .from('fh_job_files')
+        .upsert(e.row, { onConflict: 'id', ignoreDuplicates: true })
+      return photoOutcome(error, status)
+    } catch (error) {
+      return photoOutcome(error)
     }
-    // Upload succeeded ("already exists" upsert conflicts count as
-    // success), only NOW write the DB row that points at the object.
-    const { error, status } = await db
-      .from('fh_job_files')
-      .upsert(e.row, { onConflict: 'id', ignoreDuplicates: true })
-    return drainOutcome(error, status)
   }
   return 'dropped' // unknown/corrupt entry, it can never drain
 }

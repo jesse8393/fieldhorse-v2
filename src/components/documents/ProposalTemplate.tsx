@@ -92,16 +92,12 @@ export default function ProposalTemplate({
   // The quote's total is the one rule the Quote tab capsule and the
   // customer page use too (lib/quoteMoney.ts, decision D31): base lines plus
   // approved change orders, or the contact amount when no line is priced.
-  const quote = quoteMoney({
-    items: [
-      ...groups.flatMap((g: any) => g.items),
-      ...upgradeGroupsFlat.map((it: any) => ({ ...it, is_optional: true }))
-    ],
-    changeOrders,
-    contactAmount: contact?.amount
-  })
-
-  const subtotal = Math.max(0, Number(pricing.baseTotal || 0))
+  const quoteItems = [
+    ...groups.flatMap((g: any) => g.items),
+    ...upgradeGroupsFlat.map((it: any) => ({ ...it, is_optional: true }))
+  ]
+  const quote = quoteMoney({ items: quoteItems, changeOrders, contactAmount: contact?.amount })
+  const subtotal = coAdjustment === 0 ? quote.total : quoteMoney({ items: quoteItems, contactAmount: contact?.amount }).total
   const discount = Math.max(0, Number(pricing.discount || 0))
   const tax = (subtotal - discount) * Number(pricing.taxRate || 0)
   const grandTotal = Math.max(0, quote.total - discount + tax)
@@ -195,9 +191,9 @@ export default function ProposalTemplate({
       )}
 
       {/* Itemized pricing, the trust engine. Every line in the open. */}
-      {groups.length > 0 && (
+      {(groups.length > 0 || coAdjustment !== 0) && (
         <section>
-          <LineItemsTable groups={groups} company={company} layout="grouped" />
+          {groups.length > 0 && <LineItemsTable groups={groups} company={company} layout="grouped" />}
           <TotalsBlock
             subtotal={subtotal}
             discount={discount}
@@ -525,27 +521,22 @@ function Row({ label, value, muted }: any) {
  *                 read as a contract nobody signed
  */
 function ApprovalLines({ company, contact, approval, status }: any) {
-  // Stamp a signature ONLY when we have a real approval record, a typed
-  // name, a signature image, or a recorded approval timestamp. Status
-  // alone must never fabricate a signature: the public link marks a
-  // proposal 'approved' without returning the approval payload, and
-  // rendering the customer's name in cursive off status alone reads as
-  // a forged signature. When approved-but-unstamped, we show an honest
-  // "approved electronically on <date>" line and leave the sig blank.
+  // A date confirms the decision, never a person's identity.
   const approvedAt = approval?.clientApprovedAt || approval?.approvedAt || null
-  const stamped = !!(approval?.mode === 'approved'
-    && (approval?.clientName || approval?.clientSignatureDataUrl || approvedAt))
-  const isApproved = stamped || String(status).toLowerCase() === 'approved'
+  const isApproved = String(status).toLowerCase() === 'approved'
+  const signer = String(approval?.clientName || '').trim()
+  const signed = !approval?.method || ['signature_drawn', 'signature_typed', 'esign_link'].includes(approval.method)
+  const stamped = !!(isApproved && signed && approval?.mode === 'approved' && (signer || approval.clientSignatureDataUrl))
   return (
     <section style={{ marginTop: 4 }}>
       <SectionLabel>Acceptance</SectionLabel>
-      <p style={{ margin: '0 0 20px', fontFamily: DOC_FONTS.body, fontSize: 12, lineHeight: 1.55, color: DOC_COLORS.inkMid, maxWidth: '64ch' }}>
+      {!isApproved && <p style={{ margin: '0 0 20px', fontFamily: DOC_FONTS.body, fontSize: 12, lineHeight: 1.55, color: DOC_COLORS.inkMid, maxWidth: '64ch' }}>
         Signing below (or approving through the secure link this quote was delivered with) authorizes {company?.name || 'the contractor'} to perform the work described above and forms a binding agreement under the stated terms.
-      </p>
+      </p>}
       {(stamped || !isApproved) && <div className="fh-doc-signatures" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
         <SigLine
           label="Customer"
-          name={stamped ? (approval?.clientName || contact?.name) : null}
+          name={stamped ? signer : null}
           nameUnder={contact?.name}
           dataUrl={stamped ? approval?.clientSignatureDataUrl : null}
           date={stamped ? approvedAt : ''}
@@ -554,7 +545,7 @@ function ApprovalLines({ company, contact, approval, status }: any) {
         />
         <SigLine
           label="Contractor"
-          name={stamped ? company?.name : null}
+          name={null}
           nameUnder={company?.name}
           dataUrl={stamped ? approval?.contractorSignatureDataUrl : null}
           date={stamped ? approval?.contractorApprovedAt : ''}
@@ -564,11 +555,11 @@ function ApprovalLines({ company, contact, approval, status }: any) {
       </div>}
       {stamped ? (
         <p style={{ margin: '14px 0 0', fontSize: 12, color: DOC_COLORS.inkFaint, lineHeight: 1.5 }}>
-          Approved electronically via secure link. Name, date, and network address are recorded with this approval.
+          {approval?.method && approval.method !== 'esign_link' ? 'Approval recorded.' : 'Approved electronically via secure link.'}
         </p>
       ) : isApproved ? (
         <p style={{ margin: '14px 0 0', fontSize: 12, color: DOC_COLORS.signalGreen, fontWeight: 600, lineHeight: 1.5 }}>
-          {approvedAt ? `Approved electronically on ${shortDate(approvedAt, company?.timezone)}.` : 'Approved electronically.'} A signed record is on file with the contractor.
+          Approved{signer ? ` by ${signer}` : ''}{approvedAt ? ` on ${shortDate(approvedAt, company?.timezone)}` : ''}.
         </p>
       ) : null}
     </section>
@@ -580,7 +571,7 @@ function SigLine({ label, name, nameUnder, dataUrl, date, timeZone, stamped }: a
     <div>
       <div
         style={{
-          height: 52,
+          minHeight: 52,
           display: 'flex',
           alignItems: 'flex-end',
           borderBottom: `1px solid ${DOC_COLORS.ink}`,

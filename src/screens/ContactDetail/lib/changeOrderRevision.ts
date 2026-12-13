@@ -6,6 +6,34 @@ export function protectedChangeOrder(order: ChangeOrder) {
   return order.status === 'approved' || order.status === 'void' || !!order.approved_at
 }
 
+// Only these states can produce an open customer signature page. A rejected
+// order must first be reviewed in the editor and returned to draft.
+export function canRequestChangeApproval(order: ChangeOrder) {
+  return !order.approved_at && (order.status === 'draft' || order.status === 'sent')
+}
+
+// Form fields can still contain a name and method after changing the status
+// back to draft. Never persist them or reuse them as evidence on a later tap.
+export function changeOrderApproval(order: Pick<ChangeOrder, 'status' | 'approval_method' | 'approved_by_name' | 'approved_at'>) {
+  const approved = order.status === 'approved'
+  return {
+    approval_method: approved ? order.approval_method || null : null,
+    approved_by_name: approved ? order.approved_by_name?.trim() || null : null,
+    approved_at: approved ? order.approved_at || new Date().toISOString() : null
+  }
+}
+
+export function verbalApproval(order: ChangeOrder) {
+  return {
+    ...order,
+    originalStatus: order.status,
+    status: 'approved',
+    approval_method: 'verbal',
+    approved_by_name: null,
+    approved_at: new Date().toISOString()
+  }
+}
+
 // A revision adds a separately numbered amendment. Copying the old amount
 // would charge it twice. A draft never inherits a signature or a row id.
 export function changeOrderForm(source: ChangeOrder) {
@@ -21,9 +49,9 @@ export function changeOrderForm(source: ChangeOrder) {
     description: initial.description || '',
     amount: initial.amount == null ? '' : String(initial.amount),
     status: initial.status || 'draft',
-    approval_method: initial.approval_method || '',
-    approved_by_name: initial.approved_by_name || '',
-    approved_at: initial.approved_at || null
+    approval_method: '',
+    approved_by_name: '',
+    approved_at: null
   }
 }
 

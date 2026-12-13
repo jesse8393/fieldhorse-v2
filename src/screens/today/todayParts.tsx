@@ -26,6 +26,7 @@ import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite, PendingTimes
 import { detailRoute } from '../../lib/stages.ts'
 import { recordRoute } from '../../lib/records.ts'
 import { canAllocateCrew } from '../../lib/scheduleAllocation.ts'
+import { toYmd } from '../../lib/dates.ts'
 import { moneyCents } from '../../lib/format.ts'
 import { canSeeFinancials, isOwnerOrAdmin } from '../../lib/permissions.ts'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
@@ -476,6 +477,7 @@ export function Visit({ item, variant, over, maps, featured }: { item: HomeToday
   const time = stopTime(item.startAt)
   const { name, detail } = visitText(item)
   const visitOnly = featured && item.contactId && item.title
+  const overnight = !!item.startAt && !!item.endAt && toYmd(item.startAt) !== toYmd(item.endAt)
   const chip = variant === 'done'
     ? (over ? <Chip tone="success" label="Done" /> : <Chip tone="info" label="Scheduled" />)
     : over ? <Chip tone="success" label="Done" /> : stageChip(item.stage)
@@ -496,8 +498,8 @@ export function Visit({ item, variant, over, maps, featured }: { item: HomeToday
       <span className="fht-visit__body">
         <span className="fht-visit__title">{visitOnly || name}</span>
         {visitOnly && item.endAt
-          ? <span className="fht-visit__detail">Until {wholeTime(item.endAt)}</span>
-          : !visitOnly && detail && <span className="fht-visit__detail">{detail}</span>}
+          ? <span className="fht-visit__detail">{overnight && 'Overnight · '}Until {wholeTime(item.endAt)}</span>
+          : !visitOnly && (detail || overnight) && <span className="fht-visit__detail">{[overnight && 'Overnight', detail].filter(Boolean).join(' · ')}</span>}
       </span>
       {chip && <span className="fht-visit__chip">{chip}</span>}
     </>

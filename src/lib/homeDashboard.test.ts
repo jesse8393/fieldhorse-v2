@@ -361,6 +361,11 @@ describe('buildHomeDashboardBundle', () => {
     }))
     const health = bundle.jobHealth.find((row) => row.id === 'job-1')
     expect(health?.billing).toBe('Outstanding') // the $2K CO is still owed
+    expect(bundle.pipeline).toBe(12000)
+    expect(bundle.pipelinePrev).toBe(12000)
+    expect(bundle.topPipeline[0].amount).toBe(12000)
+    expect(bundle.stageRail.find(row => row.key === 'job')?.total).toBe(12000)
+    expect(bundle.nextActions.find(row => row.kind === 'invoice')?.contactAmount).toBe(2000)
   })
 
   it('keeps every next action ordered by urgency so See all reaches the full queue', () => {

@@ -60,3 +60,31 @@ describe('the quote PDF', () => {
     }
   })
 })
+
+describe('the approved quote record', () => {
+  it.each(['classic', 'mint', 'slate', 'editorial', 'fieldhorse'])('keeps signed scope and total consistent in %s', async (estimate_template) => {
+    const result = await quote(estimate_template, {
+      company: { ...company, estimate_template, timezone: 'America/Chicago' },
+      contact: { ...contact, amount: 4500.75 },
+      items: [{ description: 'Patio', amount: 0 }],
+      changeOrders: [{ status: 'approved', amount: 350.5 }, { status: 'sent', amount: 1000 }],
+      status: 'approved', issuedAt: '2026-11-02',
+      approval: { approved_by_name: 'Sam Lopez', approved_at: '2026-11-10T05:30:00Z' }
+    })
+    const text = pdfText(result).join(' ')
+    expect(text).toContain('$4,500.75')
+    expect(text).toContain('Approved change orders')
+    expect(text).toContain('$350.50')
+    expect(text).toContain('$4,851.25')
+    expect(text).toContain('Approved by Sam Lopez on November 9, 2026.')
+    expect(text).not.toMatch(/signing below|network address|CUSTOMER SIGNATURE/i)
+    expect(text).toMatch(/November 2, 2026|11\/02\/2026/)
+  })
+
+  it('never attributes a signature based on customer name alone', async () => {
+    const result = await quote('classic', { status: 'approved' })
+    const text = pdfText(result).join(' ')
+    expect(text).toContain('APPROVAL Approved.')
+    expect(text).not.toMatch(/Approved by Jordan|Signing below/)
+  })
+})

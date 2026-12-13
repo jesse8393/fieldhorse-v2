@@ -21,7 +21,7 @@ import type { InvoicesBundle, QuoteRow } from './queries.ts'
 import { inActiveCompany, type ActiveCompany } from './activeCompany.ts'
 import { invoiceAmountDue } from './invoices.ts'
 import { allocateInvoiceDue, amountsDueByInvoice, invoiceDueDate, isOpenInvoice, knownContractTotal, type DueInvoice, type DuePayment } from './invoiceSettlement.ts'
-import { toCents } from './cents.ts'
+import { fromCents, toCents } from './cents.ts'
 import { trackedProfit } from './rollups.ts'
 import { parseDateOnly } from './dates.ts'
 import { detailRoute } from './stages.ts'
@@ -91,10 +91,6 @@ function startOfDay(d: Date): Date {
 /** Whole calendar days from `from` to `to`, local time, DST safe. */
 function dayDiff(from: Date, to: Date): number {
   return Math.round((startOfDay(to).getTime() - startOfDay(from).getTime()) / DAY_MS)
-}
-
-function cents(n: number): number {
-  return Math.round(n * 100) / 100
 }
 
 function plural(n: number, one: string, many: string): string {
@@ -348,7 +344,7 @@ function weekBounds(now: Date): { start: Date; end: Date } {
 }
 
 function paymentDay(p: Payment): Date | null {
-  const d = parseDateOnly(p.paid_on) ?? parseDateOnly(p.created_at)
+  const d = parseDateOnly(p.paid_on || p.created_at)
   return d ? startOfDay(d) : null
 }
 
@@ -409,10 +405,13 @@ function waitingRows(quotes: QuoteRow[], now: Date, company: ActiveCompany | nul
 // Use actual completion dates, never the date someone edited a note.
 // Margins use contract dollars only where a cost was recorded.
 function completedProfit(bundle: InvoicesBundle, start: Date, end: Date) {
-  return trackedProfit(bundle.jobs.filter(job => {
+  // Wrapping work records completed_at. Closing can come weeks later,
+  // after settlement. Never move profit into the payment week.
+  const finished = bundle.jobs.filter(job => {
     const completed = parseDateOnly(job.completed_at)
-    return job.stage === 'closed' && completed && completed >= start && completed < end
-  }), bundle.changeOrders)
+    return BILLING_STAGES.has(job.stage ?? '') && completed && completed >= start && completed < end
+  })
+  return { ...trackedProfit(finished, bundle.changeOrders), eligible: finished.length }
 }
 
 export function buildMoneyView(input: { bundle: InvoicesBundle; quotes: QuoteRow[]; now: Date; company?: ActiveCompany | null; companyName?: string | null }): MoneyView {
@@ -430,7 +429,7 @@ export function buildMoneyView(input: { bundle: InvoicesBundle; quotes: QuoteRow
     // Like Reports, count receipts through today in local time. The week
     // can still include upcoming invoice due dates, never future receipts.
     if (!day || day > ctx.today) continue
-    const amount = Number(p.amount) || 0
+    const amount = toCents(p.amount)
     if (day >= week.start && day < week.end) collectedThisWeek += amount
     if (day >= monthStart && day < nextMonth) monthToDate += amount
     const age = dayDiff(day, ctx.today)
@@ -453,9 +452,9 @@ export function buildMoneyView(input: { bundle: InvoicesBundle; quotes: QuoteRow
     // Drafts, paid and void invoices never count, and neither does a bill
     // the job has already paid off: nothing is owed on it.
     if (!c.issued || c.owed <= 0.005) continue
-    outstanding += c.owed
+    outstanding += toCents(c.owed)
     if (!c.dueDay) continue
-    if (c.dueDay < week.end) dueThisWeek += c.owed
+    if (c.dueDay < week.end) dueThisWeek += toCents(c.owed)
     if (c.until != null && c.until >= 0 && c.row.status !== 'overdue') {
       if (c.until <= DUE_SOON_DAYS) throughDaySeven += toCents(c.owed)
       else if (c.until <= 30) daysEightToThirty += toCents(c.owed)
@@ -472,17 +471,17 @@ export function buildMoneyView(input: { bundle: InvoicesBundle; quotes: QuoteRow
   const previousStart = new Date(week.start)
   previousStart.setDate(previousStart.getDate() - 7)
   return {
-    outstanding: cents(outstanding),
-    collectedThisWeek: cents(collectedThisWeek),
-    dueThisWeek: cents(dueThisWeek),
-    monthToDate: cents(monthToDate),
+    outstanding: fromCents(outstanding),
+    collectedThisWeek: fromCents(collectedThisWeek),
+    dueThisWeek: fromCents(dueThisWeek),
+    monthToDate: fromCents(monthToDate),
     outlook: {
       throughDaySeven: throughDaySeven / 100,
       daysEightToThirty: daysEightToThirty / 100,
       thisWeek: completedProfit(bundle, week.start, new Date(now.getTime() + 1)),
       lastWeek: completedProfit(bundle, previousStart, week.start)
     },
-    marginPct: portfolio.margin == null ? null : Math.round(portfolio.margin * 1000) / 10,
+    marginPct: portfolio.margin == null ? null : Number((portfolio.margin * 100).toFixed(1)),
     marginNote: `Based on ${portfolio.tracked} of ${portfolio.eligible} jobs with recorded costs`,
     overdue: overdue.sort(byDue).map((e) => e.row),
     dueSoon: dueSoon.sort(byDue).map((e) => e.row),

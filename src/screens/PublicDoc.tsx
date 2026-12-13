@@ -31,6 +31,7 @@ import {
   mapItemsToScope,
   resolveBrandGold
 } from '../components/documents'
+import { longDate } from '../components/documents/format.ts'
 import { ContactLinks } from '../components/documents/DocumentShell.tsx'
 import { DOC_COLORS, DOC_FONTS } from '../components/documents/tokens.ts'
 import { statementInvoices } from '../components/public/statementInvoices.ts'
@@ -569,7 +570,7 @@ function ChangeOrderView({ data, token, onApproved }: any) {
             Change order approved
           </div>
           <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
-            Signed{co.approved_by_name ? ` by ${co.approved_by_name}` : ''}{co.approved_at ? ` on ${new Date(co.approved_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}` : ''}. {company?.name || 'The contractor'} has been notified.
+            Signed{co.approved_by_name ? ` by ${co.approved_by_name}` : ''}{co.approved_at ? ` on ${longDate(co.approved_at, company?.timezone)}` : ''}. {company?.name || 'The contractor'} has been notified.
           </p>
         </div>
       )}
@@ -740,7 +741,7 @@ function ProposalView({ data, portal, afterTotals }: { data: PublicDocPayload; p
   // The typed name and the date go on the signature line once the quote is
   // approved, only when the link says who approved: a name is never guessed.
   const approvedBy = String(contact?.approved_by_name || '').trim()
-  const approval = portalStatus(data) === 'approved' && approvedBy
+  const approval = portalStatus(data) === 'approved' && (approvedBy || contact?.approved_at)
     ? { mode: 'approved', clientName: approvedBy, clientApprovedAt: contact?.approved_at || null }
     : null
   return (

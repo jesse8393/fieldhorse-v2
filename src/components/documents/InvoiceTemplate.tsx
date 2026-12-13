@@ -81,7 +81,9 @@ export default function InvoiceTemplate({
     && Math.round(adjustedContractTotal * 100) === Math.round(amountDue * 100)
     && Math.round(balance * 100) === Math.round(amountDue * 100)
   // Whole cents: an invoice is paid only when nothing at all is owed.
-  const isPaid = String(status).toLowerCase() === 'paid' || Math.round(balance * 100) <= 0
+  // The billed draw can be settled while the rest of the contract
+  // remains unbilled. A standalone bill can also have no contract.
+  const isPaid = String(status).toLowerCase() === 'paid' || Math.round(amountDue * 100) <= 0
   // Past due from the day after the due day, by calendar day in the
   // viewer's zone, which is how Money and Today count it (classifyInvoice
   // in lib/moneyView.ts). due_at is a bare date or the end of the due day.

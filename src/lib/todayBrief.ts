@@ -1,4 +1,4 @@
-import { timeOfDay, todayYmd } from './dates.ts'
+import { parseDateOnly, timeOfDay, todayYmd } from './dates.ts'
 import { assessTrade } from './forecastAssessment.ts'
 import { moneyCents } from './format.ts'
 import type { HomeTodayOnSite, HomeWaitingQuote } from './homeDashboard.ts'
@@ -50,9 +50,9 @@ function weatherPrompt(visits: HomeTodayOnSite[], { forecast, services, now }: B
   if (!clock) return null
   const hours = new Map<string, number>()
   hourly.time.forEach((time, index) => {
-    if (typeof time === 'string') hours.set(time.slice(0, 13), index)
+    if (typeof time === 'string' && /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):00$/.test(time)) hours.set(time.slice(0, 13), index)
   })
-  const trades = (services?.length ? services : ['gc']).map(s => s.trim().toLowerCase())
+  const trades = (services?.length ? services : ['gc']).filter(s => typeof s === 'string').map(s => s.trim().toLowerCase())
   const horizon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2).getTime()
   let caution: Prompt | null = null
   for (const visit of visits) {
@@ -100,23 +100,28 @@ function quotePrompt({ quotes, view, now }: BriefInput): Prompt | null {
   const shown = new Set(view.waiting.map(q => q.id))
   for (const action of view.seeAll) if (action.recordKind === 'quote') shown.add(action.recordId)
   for (const visit of [...view.day, ...view.tomorrow]) if (visit.quoteId) shown.add(visit.quoteId)
-  const age = (q: HomeWaitingQuote) => Math.floor((now.getTime() - Date.parse(q.sentAt ?? '')) / (24 * HOUR))
-  const quote = quotes?.filter(q => q.viewed && !shown.has(q.id) && age(q) >= 3 && age(q) < 7)
+  const dayNumber = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / (24 * HOUR)
+  const today = dayNumber(now)
+  const age = (q: HomeWaitingQuote) => {
+    const sent = parseDateOnly(q.sentAt)
+    return sent ? today - dayNumber(sent) : Number.NaN
+  }
+  const quote = quotes?.filter(q => q.id?.trim() && q.viewed && !shown.has(q.id) && age(q) >= 3 && age(q) < 7)
     .sort((a, b) => age(b) - age(a))[0]
   if (!quote) return null
-  const amount = quote.amount > 0 ? moneyCents(quote.amount) + ' · ' : ''
+  const amount = Number.isFinite(quote.amount) && quote.amount > 0 ? moneyCents(quote.amount) + ' · ' : ''
   return {
     kind: 'quote',
-    title: `Check in with ${quote.clientName}`,
+    title: `Check in with ${quote.clientName?.trim() || 'your customer'}`,
     detail: `${amount}Quote opened · Sent ${age(quote)} days ago`,
-    path: recordRoute('quote', quote.id)
+    path: recordRoute('quote', encodeURIComponent(quote.id))
   }
 }
 
 /** At most one scheduling decision and one sales suggestion. */
 export function todayBrief(input: BriefInput): Prompt[] {
   const { view, teamSize } = input
-  const jobs = [...view.day, ...view.tomorrow].filter(v => v.id && v.contactId && v.stage === 'job')
+  const jobs = [...view.day, ...view.tomorrow].filter(v => v.id?.trim() && v.contactId?.trim() && v.stage === 'job' && (v.clientName?.trim() || v.title?.trim()))
   let plan = weatherPrompt(jobs, input)
   const first = jobs.find(v => view.tomorrow.includes(v) && timeOfDay(v.startAt))
   if (!plan && first) {

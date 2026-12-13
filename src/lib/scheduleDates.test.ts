@@ -110,3 +110,19 @@ describe('scheduleOccurrences', () => {
     expect(startOfWeek(new Date(2026, 9, 31), SCHEDULE_WEEK_START)).toEqual(sunday)
   })
 })
+
+describe('invalid visit dates', () => {
+  it('rejects rollover dates, partial intervals and malformed time suffixes', () => {
+    expect(localDateTimeMs('2026-02-29', '08:00')).toBeNull()
+    expect(localDateTimeMs('2028-02-29', '08:00')).not.toBeNull()
+    expect(localDateTimeMs('2026-04-31', '08:00')).toBeNull()
+    expect(localDateTimeMs('2026-05-10', '08:00:75')).toBeNull()
+    expect(localDateTimeMs('2026-05-10', '08:00pm')).toBeNull()
+    expect(localDateTimeMs('2026-05-10', '08:00', 1.5)).toBeNull()
+  })
+  it('rejects a weekly series that would silently change an hour on a spring clock transition', () => {
+    const skipped = new Date(2026, 2, 8, 2, 30).getHours() !== 2
+    const series = scheduleOccurrences('2026-03-01', '02:30', 60, 7, 3)
+    expect(series).toHaveLength(skipped ? 0 : 3)
+  })
+})

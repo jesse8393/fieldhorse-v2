@@ -6,8 +6,8 @@ import type { MoneyView } from '../../lib/moneyView.ts'
 
 function Week({ title, data }: { title: string; data: MoneyView['outlook']['thisWeek'] }) {
   return <div>
-    <dt>{title}<small>{data.eligible ? `${data.tracked} of ${data.eligible} jobs with costs` : 'No completed jobs'}</small></dt>
-    <dd>{data.profit != null ? formatMoney(data.profit) : data.eligible ? 'Missing costs' : null}</dd>
+    <dt>{title}<small>{data.eligible ? `${data.tracked} of ${data.eligible} with price and costs` : 'No completed jobs'}</small></dt>
+    <dd>{data.profit != null ? formatMoney(data.profit) : data.eligible ? 'Missing price or costs' : null}</dd>
   </div>
 }
 
@@ -41,7 +41,7 @@ export default function MoneySummary({ view, month }: { view: MoneyView; month: 
         <Week title="This week" data={outlook.thisWeek} />
         <Week title="Last week" data={outlook.lastWeek} />
       </dl>
-      <p>Profit uses approved contract amounts less recorded costs. Tracked margin weights jobs by contract value. {view.marginNote}.</p>
+      <p>Work counts when completed, even before payment. Profit uses approved contract value less recorded costs. All time margin weights priced jobs by contract value. {view.marginNote}.</p>
     </details>
   </>
 }
