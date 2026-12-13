@@ -534,10 +534,11 @@ html:has(.fhjl:not(.fhjl--wide)) { scroll-padding-top: var(--fh-header-h, 76px);
 .fh-app--glass .fhqt-lines .fhc-empty__sub { grid-column: 1; font-size: 13px; margin: 0; }
 .fh-app--glass .fhqt-lines .fhc-empty__action { grid-column: 2; grid-row: 1 / 3; margin: 0; }
 
-/* A paper action on charcoal needs contrast on both sides of its edge. */
+/* Separate the focus ring from the copper button and the drawing behind it. */
 .fh-app--glass .fh-work-execution .fh-job-visit button:focus-visible {
-  --fh-focus: #202020; outline-offset: -4px;
-  box-shadow: 0 0 0 3px #FFFFFF;
+  --fh-focus: var(--fh-on-gold);
+  outline: 2px solid var(--fh-focus); outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--fh-onyx);
 }
 .fh-app--glass .fh-capture .fh-capture__panel .fhc-btn:disabled {
   background: var(--fh-tray); box-shadow: inset 0 0 0 1px var(--fh-edge);
