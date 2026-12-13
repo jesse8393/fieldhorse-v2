@@ -96,8 +96,15 @@ body:has(.fh-app--glass) .fhs-dock__label { font-weight: 650; }
 }
 
 @media (min-width: 744px) and (max-width: 1099px) {
-  .fh-app--glass .fhtd .fhtd-stage.fhc-stage--paper { padding-bottom: 12px; }
-  .fh-app--glass .fhtd .fht-hero { font-size: 30px; }
+  /* Share the second row between the date and forecast. Keep the first
+     appointment on its own line without pushing the day off screen. */
+  .fh-app--glass .fhtd .fhtd-stage.fhc-stage--paper {
+    grid-template-columns: max-content minmax(0, 1fr) auto;
+    padding-bottom: 8px;
+  }
+  .fh-app--glass .fhtd .fht-hero { grid-column: 1 / 3; font-size: 30px; }
+  .fh-app--glass .fhtd .fhtd-stage__tools { grid-column: 3; grid-row: 1; }
+  .fh-app--glass .fhtd .fht-line { grid-column: 2 / -1; grid-row: 2; }
 }
 .fh-app--glass .fht .fht-stage__meta { order: 1; }
 .fh-app--glass .fht .fht-stage .fht-line { order: 2; }
