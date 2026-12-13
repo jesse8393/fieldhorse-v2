@@ -42,7 +42,7 @@ export default function Landing() {
         </div>
         <figure className="fh-landing-product-frame">
           <picture>
-            <source srcSet="/media/app-today-answers-phone.webp" media="(max-width: 699px)" width="536" height="638" />
+            <source srcSet="/media/app-today-answers-phone.webp" media="(max-width: 699px)" width="536" height="611" />
             <img src="/media/fieldhorse-today.webp" alt="In this sample workspace, Taylor requested a quote change and Robin needs a call." width="1265" height="809" loading="lazy" decoding="async" />
           </picture>
           <figcaption>Sample workspace</figcaption>

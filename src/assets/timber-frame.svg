@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 400" fill="none" stroke="#EBA58A" stroke-width="1" stroke-linejoin="round">
+  <title>Timber frame study</title>
+  <defs>
+    <!-- A standing seam and a pair of projecting rafters, in parallel projection. -->
+    <g id="bay">
+      <path d="M0 0l-178 181v6l178-181z"/>
+      <path d="M-178 181l-4 -1 178-181 4 1M-182 180v6l4 1" stroke-width=".6"/>
+      <path d="M-163 190v11l-20-5v-9M-163 201l6-2v-10"/>
+    </g>
+    <g id="window">
+      <path d="M0 0v148l46-11V-11zM5 4v138l36-9V-5z"/>
+      <path d="M5 47l36-9M5 51l36-9M9 141V3M9 53l32-8" stroke-width=".8"/>
+    </g>
+    <g id="stud"><path d="M0 0v166l6 2V2L0 0l4-1 6 2v166l-4 1M6 2l4-1"/></g>
+  </defs>
+  <!-- Construction lines extend past their intersections. -->
+  <g opacity=".5" stroke-width=".75">
+    <path d="M0 136L595-6M0 320l620-148M0 335l620-148M0 146l620 148M0 119l620 148M78 400L475-4M300-6l320 172"/>
+    <path d="M419 0v400M250 42v358M568 68v332M359 0v400M133 0v400"/>
+    <path d="M94 75L459-12M99 67l-6 17M135 58l-6 17M380 0l-6 17M215 168l207-49M224 159l-6 17M364 125l-6 17"/>
+  </g>
+  <!-- Roof plane, fascia and eaves. -->
+  <g transform="translate(419 36)">
+    <use href="#bay" x="-24" y="5.7"/><use href="#bay" x="-48" y="11.4"/>
+    <use href="#bay" x="-72" y="17.1"/><use href="#bay" x="-96" y="22.8"/>
+    <use href="#bay" x="-120" y="28.5"/><use href="#bay" x="-144" y="34.2"/>
+    <use href="#bay" x="-168" y="39.9"/><use href="#bay" x="-192" y="45.6"/>
+    <use href="#bay" x="-216" y="51.3"/><use href="#bay" x="-240" y="57"/>
+    <use href="#bay" x="-264" y="62.7"/><use href="#bay" x="-288" y="68.4"/>
+    <use href="#bay" x="-312" y="74.1"/><use href="#bay" x="-336" y="79.8"/>
+    <use href="#bay" x="-360" y="85.5"/><use href="#bay" x="-384" y="91.2"/>
+    <use href="#bay" x="-408" y="96.9"/>
+  </g>
+  <path stroke-width="2" d="M0 135.5L419 36l197 108M0 274l241-57 178-181M0 290l241-57 178-181 197 108M241 217v16"/>
+  <path d="M0 139L420 39M0 279l241-57L419 41l197 108M0 286l241-57L419 48l197 108M241 233l18 5L438 56M259 238v-12M0 309l260-62 310-74"/>
+  <!-- Front truss and collar tie. -->
+  <path d="M270 218l156-160 162 90-162-79-148 151M416 72v115l12-3V70M424 69v116M302 210l115-102m-1 12-99 90M429 106l109 47-15 5-95-43"/>
+  <path stroke-width="2" d="M260 221l331-79v21l-331 79zM260 221v21l-14-4v-3M260 242v158M278 238v162M553 172v208M570 168v205"/>
+  <path d="M260 226l331-79M260 237l331-79M272 239v161M563 170v207M278 307l73-86m-73 71 57-67M553 236l-62-49m62 34-47-38M246 238v162M241 251v149"/>
+  <path d="M278 250l275-66M278 258l275-66M278 306l275-66M278 310l275-66M278 386l275-66M278 394l275-66"/>
+  <g stroke-width=".8">
+    <path d="M294 255v145m6-146v146m34-155v155m5-157v157m33-165v165m5-166v166m34-174v174m6-175v175m33-183v183m6-184v184m34-193v193m5-194v194m34-202v202m6-204v204"/>
+    <path d="M277 280l276-66M0 323l241-57M0 327l241-57M0 394l241-57"/>
+  </g>
+  <!-- Recessed openings and a return wall. -->
+  <use href="#window" x="187" y="282"/><use href="#window" x="132" y="295"/><use href="#window" x="77" y="308"/><use href="#window" x="22" y="321"/>
+  <use href="#stud" x="573" y="176"/><use href="#stud" x="593" y="181"/><use href="#stud" x="613" y="186"/>
+  <path d="M570 168l50 12M570 173l50 12M570 252l50 12M570 260l50 12M570 346l50 12M469 400l151-36M420 400l200-48"/>
+</svg>

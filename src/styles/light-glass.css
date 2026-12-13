@@ -249,7 +249,7 @@ body:has(.fh-app--glass) .fh-app-header.fh-glass-header {
   --fh-focus: #F5F5F5;
   --fh-wash: rgba(255, 255, 255, 0.08);
   min-height: 76px;
-  background: rgba(32, 32, 32, 0.97) !important;
+  background: rgba(20, 20, 20, 0.98) !important;
   border-bottom: 1px solid #383838;
   box-shadow: none;
 }
@@ -260,9 +260,10 @@ body:has(.fh-app--glass) .fh-app-header.fh-glass-header {
 .fh-glass-nav { gap: 8px; }
 .fh-glass-nav a { padding-inline: 12px; border-radius: 0; }
 .fh-glass-nav a[aria-current]::after { background: #E3957F; left: 12px; right: 12px; }
-.fh-glass-header .fhs-icon-btn { color: #C9C9C9; }
+.fh-glass-header .fhs-icon-btn { color: #F5F5F5; }
 .fh-glass-header .fhs-header__menu { width: 44px; height: 44px; }
-.fh-glass-header .fhc-monogram { box-shadow: none; border-color: #626262; }
+.fh-glass-header .fhc-monogram { background: #352723; box-shadow: none; border-color: var(--fh-gold-line); }
+.fh-glass-header .fhc-monogram__initials { color: #EBA58A; font-weight: 700; }
 .fh-glass-capture { background: transparent; }
 .fh-app--glass :is(.fh-build-card, .fh-build-rail-card) { box-shadow: none; border-radius: var(--fh-r-control); }
 .fh-app--glass .fh-job-workspace .fh-build-main { gap: 24px; padding: 24px 32px 48px; }

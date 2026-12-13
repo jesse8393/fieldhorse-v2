@@ -58,6 +58,23 @@ html:has(.fha) {
   background: color-mix(in srgb, var(--fh-onyx) 98.5%, var(--fh-linen));
 }
 
+/* The sign in column stays on solid onyx. Its drawing fills the
+   unused space above phones and alongside a wide screen. */
+.fha:not(.fha--photo,.fha--top) .fha__body::before {
+  content: ''; position: absolute; pointer-events: none; inset: 0;
+  background: url('../../assets/timber-frame.svg') no-repeat right -12vw top / 116vw auto;
+  mask-image: linear-gradient(180deg, #141414, transparent 25%);
+  opacity: .5;
+}
+@media (min-width: 800px) {
+  .fha:not(.fha--photo,.fha--top) .fha__body::before {
+    background-position: right -12vw center;
+    background-size: auto max(75vh, 56vw);
+    mask-image: linear-gradient(90deg, transparent calc(50% + 10rem), #141414);
+    opacity: .54;
+  }
+}
+
 /* ---- Photo: the top 55 percent, fading into onyx ----
    As wide as the window, not the page: a classic scrollbar that appears
    (an alert line on a short window) only covers its right edge, and the

@@ -68,7 +68,7 @@ export default function QuotesList() {
     </>}
     {quotes.isError && <DataErrorState compact={Boolean(quotes.data?.length)} title={quotes.data?.length ? "Couldn't refresh quotes" : "Couldn't load quotes"} message={quotes.data?.length ? 'Showing saved results.' : undefined} onRetry={() => { void quotes.refetch() }} />}
     {quotes.isPending ? <div className="fhqt-loading"><SkeletonRows rows={5} label="Loading quotes" away /></div> : quotes.isError && !quotes.data?.length ? null : !quotes.data?.length ? <EmptyState icon={FileText} title="No quotes yet." sub="Start with scope, pricing, and your customer." action={<Button variant="primary" icon={Plus} to={newRecordRoute('quote')}>New quote</Button>} /> : <>
-      <p className="fh-quote-result-count" role="status">{view.visible.length} {view.visible.length === 1 ? 'quote' : 'quotes'}{query ? ' matching your search' : ''}</p>
+      <p className={query ? "fh-quote-result-count" : "fh-quote-result-count fh-quote-result-count--live"} role="status">{view.visible.length} {view.visible.length === 1 ? 'quote' : 'quotes'}{query ? ' matching your search' : ''}</p>
       {view.visible.length ? <><ul className="fhqt-rows" aria-label="Quotes">{shown.map(q => {
         const chip = statusChip(quoteStatusView(q, now.getTime()))
         // Who first, then the work, as the Jobs list reads (craft-phone-17);
