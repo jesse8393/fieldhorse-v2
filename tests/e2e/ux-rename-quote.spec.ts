@@ -290,9 +290,13 @@ test.describe('the job page', () => {
 test.describe('the quick guides', () => {
   test('the quote guide says quote', async ({ page }) => {
     await page.goto('/learn?guide=quote', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    await expect(page.getByText('Turn project details into a reviewable quote.').first()).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByText(/give your quote a clear title/).first()).toBeVisible()
-    await readsQuote(page, 'The quote guide', /reviewable quote/)
+    await expect(page.getByRole('heading', { level: 2, name: 'Build a quote', exact: true })).toBeVisible({ timeout: 30_000 })
+    const steps = page.locator('.fh-guide-steps li')
+    await expect(steps).toHaveCount(3)
+    await expect(steps.nth(0)).toContainText('Save quote')
+    await expect(steps.nth(1)).toContainText('Add line')
+    await expect(steps.nth(2)).toContainText('Preview the quote')
+    await readsQuote(page, 'The quote guide', /Preview the quote/)
   })
 })
 
