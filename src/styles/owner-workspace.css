@@ -431,6 +431,21 @@ html:has(.fhjl:not(.fhjl--wide)) { scroll-padding-top: var(--fh-header-h, 76px);
 .fh-app--glass .fhev-day { margin-top: 12px; }
 .fh-app--glass .fhev-day .fhev-visit__head { padding-right: 8px; }
 .fh-app--glass .fhev-visit__start { color: var(--fh-ink); }
+@media (max-height: 740px) {
+  .fh-app--glass .v3-screen--schedule .fhev-head { padding-block: 8px 4px; }
+  .fh-app--glass .fhev-day { margin-top: 8px; }
+}
+@media (max-width: 380px) {
+  .fh-app--glass .fhev-day .fhev-visit__head { flex-wrap: wrap; row-gap: 4px; }
+  .fh-app--glass .fhev-day .fhev-visit__title { flex-basis: 128px; }
+}
+@media (max-width: 363px) {
+  /* Seven 44px dates plus six 2px spaces fit on a 320px screen. */
+  .fh-app--glass .dispatch-strip.fhev-week-strip {
+    grid-template-columns: repeat(7, 44px); justify-content: space-between;
+    gap: 0; padding-inline: clamp(0px, 50% - 160px, 16px);
+  }
+}
 .fh-app--glass .fhev-week-strip .dispatch-day {
   border-radius: 12px; background: var(--fh-paper); border-color: var(--fh-owner-edge);
 }
