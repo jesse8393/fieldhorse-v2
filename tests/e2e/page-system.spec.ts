@@ -37,7 +37,8 @@ test('workspace pages share readable labels, restrained surfaces and usable prim
   await expect(fields).toHaveCount(2)
   for (const field of await fields.all()) {
     expect(await field.evaluate((node) => getComputedStyle(node).fontSize)).toBe('16px')
-    expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    // A true 44px field can read 43.99997 when it sits on a fraction of a pixel.
+    expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(43.99)
   }
   await page.evaluate(async () => { await document.fonts.ready; window.scrollTo({ top: 0, behavior: 'instant' }) })
   await page.screenshot({ path: testInfo.outputPath('settings-documents.png'), fullPage: true })
