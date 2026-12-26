@@ -16,7 +16,9 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 .netlify
-.claude/
+# Local Claude settings stay out. Shared skills are part of the repo.
+.claude/*
+!.claude/skills/
 _reference/
 test_out/
 qa-shots/
