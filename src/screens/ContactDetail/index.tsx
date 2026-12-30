@@ -389,8 +389,6 @@ export default function ContactDetail() {
   // Invoice this: a new invoice with the client and the balance filled (D61).
   const openInvoice = () => navigate(newRecordRoute('invoice', { job: id || '' }))
   // Delete asks with a second tap on the same button (D57).
-  const deleteTap = useSecondTap()
-  const [deleting, setDeleting] = useState(false)
   // Edit mode is a flag the Overview tab + section editors read. The
   // header's Edit toggles it and jumps to overview if on another tab; the
   // More screen's "Edit job details" arrives with ?edit=1. The flag stays
@@ -462,41 +460,6 @@ export default function ContactDetail() {
     }
     if (actionIntent === 'send_invoice') {
       openInvoice()
-    }
-  }
-
-  // The desktop banner's Delete: the first tap arms it, the second deletes.
-  function requestDelete() {
-    if (deleting || !canDeleteJob) return
-    deleteTap.tap(() => { void handleDelete() })
-  }
-
-  async function handleDelete() {
-    if (deleting || !canDeleteJob) return
-    setDeleting(true)
-    try {
-      const deletedName = contact?.name || 'this job'
-      // By id only: the owner deletes any job in the org, whoever created
-      // it, and RLS scopes the tenant. .select() turns a zero row delete
-      // (already gone, or not allowed) into a visible failure instead of
-      // a false "Deleted".
-      const { data: removed, error } = await supabase
-        .from('fh_contacts')
-        .delete()
-        .eq('id', id as string)
-        .select('id')
-      if (error) throw error
-      if (!removed || removed.length === 0) {
-        setDeleting(false)
-        toastError("This job wasn't deleted", "It may already be gone, or your account can't delete it.")
-        return
-      }
-      toastSuccess('Deleted', `${deletedName} and cascading rows removed`)
-      navigate(detailHome, { replace: true })
-    } catch (e: any) {
-      console.error('Delete contact failed:', e)
-      setDeleting(false)
-      toastError("Couldn't delete this job", 'Check your connection and try again.')
     }
   }
 
@@ -876,8 +839,7 @@ export default function ContactDetail() {
               onBack={goBack}
               backLabel={backLabel}
               onEdit={handleEditClick}
-              onDelete={canDeleteJob ? requestDelete : undefined}
-              deleteArmed={deleteTap.armed}
+              canDelete={canDeleteJob}
               onAddEvent={openEvent}
               primaryAction={stageCta}
               isEditing={isEditing}

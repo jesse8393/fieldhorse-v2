@@ -1,12 +1,14 @@
 // The job's More screen, /jobs/:id/more (Phase 9, Task 13, D57). It took
 // the place of the more sheet on the phone: the less frequent actions as
 // rows (edit, the client, a follow up, a visit, a partner, mark lost) with
-// Delete job apart at the bottom, which asks with a second tap. Each row
+// Delete job apart at the bottom, which asks with a second tap. A job with
+// payments, sent invoices or approved change orders says why it stays
+// instead (lib/jobDelete.ts). Each row
 // is a route of its own; Back returns to the job.
 
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft } from 'lucide-react'
 import { Button, IconButton, Row, SkeletonRows } from '../../components/fh'
 import RecordGone from '../ContactDetail/RecordGone.tsx'
@@ -22,7 +24,7 @@ import { useJobScreen } from './jobScreen.tsx'
 import '../new/new.css'
 import { plainError } from '../../lib/serviceErrors.ts'
 import { canAllocateCrew } from '../../lib/scheduleAllocation.ts'
-import { countNoun } from '../../lib/format.ts'
+import { goesWithJob, insteadOfDelete, keepsJob, readJobRecords } from '../../lib/jobDelete.ts'
 import { canEditJobMoney, isOwnJob } from '../ContactDetail/lib/jobAccess.ts'
 import { cameFromJob, jobStepsBack, requestJobEdit } from '../ContactDetail/lib/jobReturn.ts'
 
@@ -57,6 +59,16 @@ export default function JobMore() {
   // Deleting a job is owner only, inside the viewer's own company.
   const canDelete = !!contact && !membership.loading && membership.canBillOrDelete
     && (!contact.org_id || contact.org_id === membership.orgId)
+  // Read on every open: a payment may have come in since. When it cannot be
+  // read the button stays, and the confirming tap checks again before
+  // anything is deleted.
+  const { data: records, isPending: checking } = useQuery({
+    queryKey: ['jobDetail', id, 'deleteCheck'],
+    enabled: canDelete,
+    staleTime: 0,
+    queryFn: () => readJobRecords(id)
+  })
+  const kept = records ? keepsJob(records) : ''
   const isOwnerView = !!user?.id && contact?.user_id === user.id
   // Only rows this role may use (nav-copy-8): the client page and a new
   // visit follow the same rules as the screens they open.
@@ -71,7 +83,22 @@ export default function JobMore() {
     removingRef.current = true
     setRemoving(true)
     const done = () => { removingRef.current = false; setRemoving(false) }
-    const name = contact.name || 'this job'
+    // Checked again: a payment or invoice may have been added since the page opened.
+    try {
+      const fresh = await readJobRecords(contact.id)
+      queryClient.setQueryData(['jobDetail', id, 'deleteCheck'], fresh)
+      const has = keepsJob(fresh)
+      if (has) {
+        done()
+        hapticError()
+        toastError(`${title} has ${has}`, `It can't be deleted. ${insteadOfDelete(stage, !!contact.completed_at)}`)
+        return
+      }
+    } catch (e) {
+      done()
+      toastError("Couldn't delete this job", plainError(e, 'Check your connection and try again.'))
+      return
+    }
     // By id only: the owner deletes any job in the company and RLS scopes
     // the tenant. The select turns a zero row delete into a visible failure.
     const { data: removed, error } = await supabase.from('fh_contacts').delete().eq('id', contact.id).select('id')
@@ -81,7 +108,7 @@ export default function JobMore() {
       toastError("This job wasn't deleted", 'It may already be gone, or your account cannot delete it.')
       return
     }
-    toastSuccess('Deleted', `${name} and everything attached removed`)
+    toastSuccess('Job deleted', 'Its visits, notes and time records stay, with no job.')
     // The lists it was on read again, so the screen Back returns to does not
     // show it from memory.
     void queryClient.invalidateQueries({ queryKey: ['jobs'] })
@@ -104,13 +131,17 @@ export default function JobMore() {
     goBack()
   }
 
+  const title = contact ? (contact.job_title || contact.name || 'This job') : 'This job'
+
   // A job that is gone says so as the job page does (nav-copy-m1), with a
   // way to the Jobs list; Try again only when the read failed.
   if (!data.loading && !contact) {
     return <RecordGone noun="job" listName="Jobs" listPath="/jobs" onBack={goBack} failed={!!data.isError} onRetry={() => { void data.fetchAll() }} />
   }
 
-  const title = contact ? (contact.job_title || contact.name || 'This job') : 'This job'
+  const goes = records ? goesWithJob(records, {
+    subs: data.subs.length, expenses: data.expenses.length, inspections: data.inspections.length, tasks: data.todos.length
+  }) : ''
 
   return (
     <div className="fhnew">
@@ -151,14 +182,21 @@ export default function JobMore() {
                   {lostTap.armed ? 'Tap again to mark lost' : 'Mark lost'}
                 </Button>
               )}
-              {canDelete && (
+              {canDelete && kept && (
+                <p className="fhja-danger__why">
+                  This job can&rsquo;t be deleted. It has {kept}. {insteadOfDelete(stage, !!contact.completed_at)}
+                </p>
+              )}
+              {canDelete && !kept && !checking && (
                 <>
                   <Button variant="destructive" block loading={removing} onClick={() => { if (!removingRef.current) deleteTap.tap(() => { void remove() }) }}>
                     {removing ? 'Deleting…' : deleteTap.armed ? 'Tap again to delete' : 'Delete job'}
                   </Button>
                   {/* Shown before the first tap, so the warning is read before the decision. */}
                   <p className="fhja-danger__why">
-                    Removing {contact.name || 'this job'} takes its {data.subs.length} {countNoun(data.subs.length, 'sub')}, {data.expenses.length} {countNoun(data.expenses.length, 'expense')}, {data.payments.length} {countNoun(data.payments.length, 'payment')}, {data.inspections.length} {countNoun(data.inspections.length, 'inspection')} and {data.scheduleCount} {countNoun(data.scheduleCount, 'visit')} with it, and archives its {data.notes.length} {countNoun(data.notes.length, 'note')}. This cannot be undone.
+                    {records
+                      ? <>{goes ? `Deleting this job also deletes its ${goes}.` : 'This deletes the job.'} Its visits, notes and time records stay, with no job. This cannot be undone.</>
+                      : 'Deleting a job also deletes its photos, files, expenses, subs and tasks. This cannot be undone.'}
                   </p>
                 </>
               )}

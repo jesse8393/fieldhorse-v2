@@ -27,9 +27,7 @@ type Props = {
   backLabel?: string | null
   onEdit?: () => void
   /** Whether this viewer may delete the job; Delete lives on the More screen. */
-  onDelete?: () => void
-  /** Kept for callers; Delete asks for its second tap on the More screen. */
-  deleteArmed?: boolean
+  canDelete?: boolean
   onAddEvent?: () => void
   /** The one gold action, following the stage (Send invoice, Approve quote, Reopen). */
   primaryAction?: { label: string; onClick: () => void } | null
@@ -66,7 +64,7 @@ type Props = {
 export default function SnowJobDetailBuild(props: Props) {
   const {
     contact, client, tabs, activeTab, onTabChange,
-    onBack, backLabel = 'Jobs', onEdit, onDelete, onAddEvent,
+    onBack, backLabel = 'Jobs', onEdit, canDelete, onAddEvent,
     primaryAction, money, railNotes, crewIds = [],
     onInvitePartner, onOpenClient, scheduleStatus, changeOrderTotals,
     showMoney = true, moneyLine, clock, canMessage = true, children,
@@ -85,7 +83,7 @@ export default function SnowJobDetailBuild(props: Props) {
               <Button variant="primary" icon={Plus} onClick={() => openCapture({ jobId: contact.id })}>Add update</Button>
               {/* The job's More screen holds Edit, follow up and Delete (with
                   its second tap), the same route the phone uses (D57). */}
-              {(onEdit || onDelete) && <IconButton variant="paper" icon={MoreHorizontal} aria-label="More actions for this job" to={`/jobs/${encodeURIComponent(contact.id)}/more`} state={FROM_JOB} />}
+              {(onEdit || canDelete) && <IconButton variant="paper" icon={MoreHorizontal} aria-label="More actions for this job" to={`/jobs/${encodeURIComponent(contact.id)}/more`} state={FROM_JOB} />}
             </div>
           </div>
           {moneyLine && <div className="fh-job-moneyline"><JobMoneyLine items={moneyLine} /></div>}
