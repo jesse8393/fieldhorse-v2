@@ -23,6 +23,7 @@ import '../new/new.css'
 import { plainError } from '../../lib/serviceErrors.ts'
 import { canAllocateCrew } from '../../lib/scheduleAllocation.ts'
 import { countNoun } from '../../lib/format.ts'
+import { canEditJobMoney, isOwnJob } from '../ContactDetail/lib/jobAccess.ts'
 import { cameFromJob, jobStepsBack, requestJobEdit } from '../ContactDetail/lib/jobReturn.ts'
 
 export default function JobMore() {
@@ -48,7 +49,11 @@ export default function JobMore() {
 
   const contact = data.contact
   const stage = String(contact?.stage || '').toLowerCase()
-  const canMoveMoney = !membership.loading && membership.canCreateFinancialDocs
+  // Price, billing and invites belong to the job's own company. A partner's
+  // role in another company does not reach a job they were invited to.
+  const jobOwnership = { contactUserId: contact?.user_id, contactOrgId: contact?.org_id, userId: user?.id, orgId: membership.orgId }
+  const ownJob = !membership.loading && !!contact && isOwnJob(jobOwnership)
+  const canMoveMoney = ownJob && canEditJobMoney({ ...jobOwnership, canCreateFinancialDocs: membership.canCreateFinancialDocs })
   // Deleting a job is owner only, inside the viewer's own company.
   const canDelete = !!contact && !membership.loading && membership.canBillOrDelete
     && (!contact.org_id || contact.org_id === membership.orgId)
@@ -134,7 +139,7 @@ export default function JobMore() {
               <Row as="li" title="Open the customer" subline={data.clientSummary?.name || undefined} to={recordRoute('client', contact.client_id)} />
             )}
             {canPlanVisits && <Row as="li" title="Schedule a visit" to={`/schedule/new?job=${encodeURIComponent(contact.id)}`} />}
-            {!membership.loading && membership.canManageSubs && <Row as="li" title="Invite a partner" to={`${home}/partner`} />}
+            {ownJob && membership.canManageSubs && <Row as="li" title="Invite a partner" to={`${home}/partner`} />}
             {canMoveMoney && stage !== 'lost' && stage !== 'closed' && (
               <Row as="li" title="Invoice this" subline="A new invoice with the balance" to={newRecordRoute('invoice', { job: contact.id })} replace />
             )}

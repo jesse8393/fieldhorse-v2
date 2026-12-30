@@ -27,6 +27,7 @@ describe('partner permission explanations', () => {
     const access = partnerAccessSummary('accepted', 'Foreman')
     expect(access.included).toContain('linked customer details')
     expect(access.included).toContain('pricing, invoices, payments')
+    expect(access.included).toContain('cannot change them')
     expect(access.role).toContain('same sharing permissions')
   })
   it('does not imply pending, revoked, declined or removed shares grant access', () => {

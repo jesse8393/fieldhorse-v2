@@ -34,7 +34,7 @@ export function partnerAccessSummary(status: string, role?: string | null) {
       : status === 'declined' ? 'Invitation declined. This invitation grants no job access.'
       : 'No access until the invitation is accepted.',
     role: `${role ? `${role} is a job role label` : 'Job role labels describe the work'}. Foreman, Sub, Estimator and Other use the same sharing permissions. Existing company restrictions still apply.`,
-    included: 'This job and its linked customer details, schedule, notes, tasks, files and photos. Partners can collaborate on job records and may access job pricing, invoices, payments and approved change orders.',
+    included: 'This job and its linked customer details, schedule, notes, tasks, files and photos. Partners can add to the notes, tasks, photos and schedule. They can see job pricing, invoices, payments and approved change orders, and cannot change them.',
     excluded: 'Other jobs and customers, company settings, team administration, reusable pricing templates and private insurance claims.',
   }
 }

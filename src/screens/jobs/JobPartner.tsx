@@ -14,7 +14,7 @@ import { toastError, toastSuccess } from '../../lib/toast.ts'
 import { shareNatively } from '../../lib/nativeShell.ts'
 import { hapticMedium, hapticTap } from '../../lib/haptics.ts'
 import PartnerAccessDetails from '../../components/PartnerAccessDetails.tsx'
-import { JobScreenFallback, useJobScreen } from './jobScreen.tsx'
+import { JobScreenFallback, SharedJobRedirect, useJobScreen } from './jobScreen.tsx'
 import { plainError } from '../../lib/serviceErrors.ts'
 
 const ROLES = PARTNER_ROLES.map((r) => ({ value: r, label: r }))
@@ -31,7 +31,8 @@ function friendlyInviteError(code: string) {
 
 export default function JobPartner() {
   const { id } = useParams()
-  const { user, data, home, goBack } = useJobScreen(id)
+  const { user, data, home, goBack, shared } = useJobScreen(id)
+  if (shared) return <SharedJobRedirect home={home} />
   if (!data.contact || data.loading) return <JobScreenFallback title="Invite a partner" saveLabel="Send invite" data={data} home={home} />
   return <PartnerForm key={data.contact.id} contactId={data.contact.id} contactName={data.contact.name || ''} userId={user?.id} goBack={goBack} home={home} />
 }
@@ -168,7 +169,7 @@ function PartnerForm({ contactId, contactName, userId, goBack, home }: {
   return (
     <CreateShell title="Invite a partner" saveLabel="Send invite" saving={sending} error={error} backTo={home} onSave={send}>
       <p className="fhja-lede">
-        Invite a trusted partner to {contactName || 'this job'}. Sharing includes this job, its linked customer details and job pricing.
+        Invite a trusted partner to {contactName || 'this job'}. They see this job, its customer details and its prices and payments. They can't change the money.
       </p>
       {past.length > 0 && (
         <div className="fhja-recent">

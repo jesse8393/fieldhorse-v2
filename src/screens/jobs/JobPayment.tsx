@@ -26,7 +26,7 @@ import { logPayment } from '../../lib/stages.ts'
 import { knownContractTotal, whereJobPaymentGoes } from '../../lib/invoiceSettlement.ts'
 import { invoiceRecordKey } from '../../lib/queries.ts'
 import { invoiceAmountDue, jobInvoicesKey, readJobInvoices } from '../../lib/invoices.ts'
-import { JobScreenFallback, invalidateAfterPayment, useJobScreen } from './jobScreen.tsx'
+import { JobScreenFallback, SharedJobRedirect, invalidateAfterPayment, useJobScreen } from './jobScreen.tsx'
 import { receiptKey } from '../invoices/paymentRecovery.ts'
 import PaymentForm, { PAYMENT_TITLE, type PaymentFor, type PaymentInput } from '../invoices/PaymentForm.tsx'
 import { invoiceTitle } from '../invoices/useInvoiceScreen.ts'
@@ -39,7 +39,7 @@ const OUT = new Set(['sent', 'viewed', 'overdue'])
 
 export default function JobPayment() {
   const { id } = useParams()
-  const { data, home, goBack } = useJobScreen(id)
+  const { data, home, goBack, shared } = useJobScreen(id)
   const queryClient = useQueryClient()
   // The job's invoices, under the key the job page reads them by. A failed
   // read leaves the form on the job's balance, as it was before.
@@ -57,6 +57,7 @@ export default function JobPayment() {
     ]).then(() => { if (live) setFresh(true) })
     return () => { live = false }
   }, [queryClient, id])
+  if (shared) return <SharedJobRedirect home={home} />
   if (!data.contact || data.loading || invoicesQuery.isPending || !fresh) {
     return <JobScreenFallback title={PAYMENT_TITLE} saveLabel="Record payment" data={data.contact && !fresh ? { ...data, loading: true } : data} home={home} />
   }

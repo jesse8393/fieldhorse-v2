@@ -33,7 +33,23 @@ export function pickVisibleTab(requested: string | null | undefined, visible: De
 }
 
 /**
- * Who may edit a job's change orders, draws and insurance claim. In a
+ * Whether a job belongs to the company the viewer is working in. A partner
+ * opens a job another company shared with them: they see its money, and
+ * only that company changes it, whatever role they hold in their own
+ * (the database refuses them too).
+ */
+export function isOwnJob(args: {
+  contactUserId?: string | null
+  contactOrgId?: string | null
+  userId?: string | null
+  orgId?: string | null
+}): boolean {
+  if (!args.orgId || !args.contactOrgId) return !!args.userId && args.contactUserId === args.userId
+  return args.contactOrgId === args.orgId
+}
+
+/**
+ * Who may edit a job's price, payments, change orders, draws and insurance claim. In a
  * company that is any owner, admin or manager of the job's company, not
  * only the teammate who created the job (they all manage the same book).
  * Without a company it is the job's creator. Crew and foreman never edit
@@ -46,9 +62,5 @@ export function canEditJobMoney(args: {
   orgId?: string | null
   canCreateFinancialDocs: boolean
 }): boolean {
-  const isCreator = !!args.userId && args.contactUserId === args.userId
-  if (!args.orgId) return isCreator
-  if (!args.canCreateFinancialDocs) return false
-  if (!args.contactOrgId) return isCreator
-  return args.contactOrgId === args.orgId
+  return isOwnJob(args) && (!args.orgId || args.canCreateFinancialDocs)
 }

@@ -85,6 +85,7 @@ export default function OverviewTab({
   onOpenQuote,
   canSeeMoney = false,
   canMoveMoney = false,
+  ownJob = false,
   spineFirst = false,
   inspections = [],
   onAddToSpine,
@@ -280,6 +281,7 @@ export default function OverviewTab({
       onExitEdit={onExitEdit}
       userId={userId}
       canEditAmount={canMoveMoney}
+      ownJob={ownJob}
     />
   ) : null
 
@@ -510,7 +512,7 @@ function withSaved(options: { value: string; label: string }[], saved: string) {
   return saved && !options.some((o) => o.value === saved) ? [...options, { value: saved, label: saved }] : options
 }
 
-function EditFieldsCard({ contact, patch, onExitEdit, userId, canEditAmount = false }: any) {
+function EditFieldsCard({ contact, patch, onExitEdit, userId, canEditAmount = false, ownJob = false }: any) {
   // The row's values until the operator changes one; from then on the
   // edits are a draft kept on the device per job (D23), so a tap on
   // another section, a reload or a realtime refetch never wipes them. The
@@ -520,8 +522,9 @@ function EditFieldsCard({ contact, patch, onExitEdit, userId, canEditAmount = fa
   const form = draft.form
   const { orgId, canViewRoute } = useMembership()
   // Field roles never read the customer book: their Customer is the name
-  // the job shows, typed.
-  const canLinkClients = canViewRoute('/clients')
+  // the job shows, typed. A partner's own customers never go on a job
+  // another company shared.
+  const canLinkClients = ownJob && canViewRoute('/clients')
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
   const [saveError, setSaveError] = useState('')

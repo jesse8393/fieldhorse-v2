@@ -5,11 +5,13 @@ import { moneyExact } from '../../lib/format.ts'
 // history behind the screen.
 
 import type { QueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import { SkeletonRows } from '../../components/fh'
 import CreateShell from '../new/CreateShell.tsx'
 import RecordGone from '../ContactDetail/RecordGone.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
+import { useMembership } from '../../contexts/MembershipContext.tsx'
+import { isOwnJob } from '../ContactDetail/lib/jobAccess.ts'
 import { useJobData } from '../ContactDetail/hooks/useJobData.ts'
 import { recordRoute } from '../../lib/records.ts'
 import { hapticTap } from '../../lib/haptics.ts'
@@ -21,6 +23,7 @@ export type JobData = ReturnType<typeof useJobData>
 /** The job behind an action screen, and where its Back goes. */
 export function useJobScreen(id: string | undefined) {
   const { user } = useAuth()
+  const membership = useMembership()
   const data = useJobData(id, user?.id)
   const home = recordRoute('job', id || '')
   const navigate = useNavigate()
@@ -28,7 +31,17 @@ export function useJobScreen(id: string | undefined) {
     hapticTap()
     goBackOr(navigate, home)
   }
-  return { user, data, home, goBack }
+  // A job another company shared with this person. Its money, closeout and
+  // invites are not theirs, so the screens for those go back to the job.
+  const shared = !membership.loading && !!data.contact && !isOwnJob({
+    contactUserId: data.contact.user_id, contactOrgId: data.contact.org_id, userId: user?.id, orgId: membership.orgId
+  })
+  return { user, data, home, goBack, shared }
+}
+
+/** Where a partner lands who opens a money, closeout or invite screen of a shared job. */
+export function SharedJobRedirect({ home }: { home: string }) {
+  return <Navigate to={home} replace />
 }
 
 /**
