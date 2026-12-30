@@ -50,7 +50,7 @@ export default function InvitePartnerSection({ contact, onOpenInvitePartner }: a
             fontFamily: 'var(--font-body)', fontSize: 14,
             color: 'var(--v3-text-muted)', lineHeight: 1.5
           }}>
-            Give a trusted partner access to this job, including linked customer details and job pricing. Review permissions before inviting.
+            A partner sees this job, its customer details and its prices and payments. They can't change the money.
           </p>
         </div>
         <PartnerAccessDetails />

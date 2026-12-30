@@ -689,13 +689,16 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
 
   if (!contact) return null
 
-  const forecastStorageKey = user?.id && !membership.loading && membership.canSeeFinancials && canEditJobMoney({
-    userId: user.id,
+  // Read only for a partner on a job another company shared.
+  const canEdit = !membership.loading && canEditJobMoney({
+    userId: user?.id,
     orgId: membership.orgId,
     contactUserId: contact.user_id,
     contactOrgId: contact.org_id,
     canCreateFinancialDocs: membership.canCreateFinancialDocs
-  }) ? forecastKey(user.id, membership.orgId, contact.id) : null
+  })
+  const forecastStorageKey = user?.id && canEdit && membership.canSeeFinancials
+    ? forecastKey(user.id, membership.orgId, contact.id) : null
 
   return (
     <motion.div
@@ -910,7 +913,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
               <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--v3-text)', marginBottom: 4 }}>
                 No payments recorded yet.
               </div>
-              <div style={{ fontSize: 12 }}>Tap Collect payment to log cash, a check or a transfer.</div>
+              {canEdit && <div style={{ fontSize: 12 }}>Tap Collect payment to log cash, a check or a transfer.</div>}
             </div>
           ) : (
             <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -958,7 +961,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
                   }}>
                     {fmtMoney(p.amount)}
                   </div>
-                  <button
+                  {canEdit && <button
                     type="button"
                     onClick={() => handleDeletePayment(p.id, Number(p.amount || 0))}
                     disabled={deletingId === p.id}
@@ -978,7 +981,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
                   >
                     <Trash2 size={14} aria-hidden="true" />
                     {deleteArmed === p.id && 'Tap again'}
-                  </button>
+                  </button>}
                 </li>
               ))}
             </ul>
@@ -990,8 +993,13 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
       )}
 
       {/* ACTION ROW, Email, Share link, Download and the gold Collect
-          payment, in the flow of the Financials tab. */}
-      <div
+          payment, in the flow of the Financials tab. A partner on a shared
+          job reads the money and sends, shares and records none of it. */}
+      {!canEdit ? (!membership.loading && (
+        <p style={{ margin: 0, padding: '12px 16px 24px', fontFamily: 'var(--font-body)', fontSize: 14, lineHeight: 1.5, color: 'var(--v3-text-muted)' }}>
+          Only the company that shared this job can change its money.
+        </p>
+      )) : <div
         className="fh-job-money__actions"
         style={{
           padding: '12px 16px 24px',
@@ -1118,7 +1126,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
           <DollarSign size={15} aria-hidden="true" />
           {totals.isPaid && totals.balance < 0.5 ? 'Paid in full' : 'Collect payment'}
         </button>
-      </div>
+      </div>}
     </motion.div>
   )
 }

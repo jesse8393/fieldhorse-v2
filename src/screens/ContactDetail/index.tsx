@@ -21,7 +21,7 @@ import { Eyebrow } from '../../components/v3'
 import { useJobData } from './hooks/useJobData.ts'
 import { computeJobHealth } from './lib/jobHealth.ts'
 import { tabsForStage, resolveTabForStage, canonicalJobTab, stageCta as stageCtaFor } from './lib/stageWorkspace.ts'
-import { tabsForRole, pickVisibleTab } from './lib/jobAccess.ts'
+import { canEditJobMoney, isOwnJob, pickVisibleTab, tabsForRole } from './lib/jobAccess.ts'
 import { FROM_JOB, takeJobEditRequest } from './lib/jobReturn.ts'
 import RecordGone from './RecordGone.tsx'
 import OverviewTab from './tabs/Overview.tsx'
@@ -281,7 +281,10 @@ export default function ContactDetail() {
   // flash it to a crew member on every cold open.
   const membership = useMembership()
   const canSeeMoney = !membership.loading && membership.canSeeFinancials
-  const canMoveMoney = !membership.loading && membership.canCreateFinancialDocs
+  // A job another company shared: its money shows, and none of it changes.
+  const jobOwnership = { contactUserId: contact?.user_id, contactOrgId: contact?.org_id, userId: user?.id, orgId: membership.orgId }
+  const ownJob = !membership.loading && !!contact && isOwnJob(jobOwnership)
+  const canMoveMoney = ownJob && canEditJobMoney({ ...jobOwnership, canCreateFinancialDocs: membership.canCreateFinancialDocs })
   // Deleting a job is owner only, and only inside the viewer's own org:
   // a partner's role in their own company does not reach a job they were
   // invited to (RLS would refuse the delete anyway).
@@ -293,7 +296,7 @@ export default function ContactDetail() {
   // visit the roles that plan crew, as on the Schedule screen.
   const canMessage = !membership.loading && membership.canViewRoute('/compose')
   const canOpenClient = !membership.loading && membership.canViewRoute('/clients/:id')
-  const canInvitePartner = !membership.loading && membership.canManageSubs
+  const canInvitePartner = ownJob && membership.canManageSubs
   const canPlanVisits = !membership.loading && canAllocateCrew(membership.role)
   // The job's invoices, for what is left to invoice (OPS-19). Under the
   // job's own key, so whatever refreshes the job (a payment, a draw) reads
@@ -301,7 +304,7 @@ export default function ContactDetail() {
   // its own screen. Unknown until they land, which keeps Invoice this.
   const { data: jobInvoices } = useQuery({
     queryKey: jobInvoicesKey(id),
-    enabled: !!id && canMoveMoney,
+    enabled: !!id && canSeeMoney,
     staleTime: 0,
     queryFn: () => readJobInvoices(id as string)
   })
@@ -355,6 +358,7 @@ export default function ContactDetail() {
   // Field roles lose the money only tabs (Quote, Change orders) and get
   // Financials as an expenses only view.
   const visibleTabs = tabsForRole(TOP_TABS.filter((t) => stageTabs.includes(t.id as any)), canSeeMoney)
+    .filter((t) => t.id !== 'partner' || canInvitePartner)
   // Overview is home for every stage, and the param the URL omits.
   const defaultTab = 'overview'
   const urlTab = (tabParam && VALID_TABS.has(canonicalJobTab(tabParam) ?? ''))
@@ -385,8 +389,6 @@ export default function ContactDetail() {
   // Invoice this: a new invoice with the client and the balance filled (D61).
   const openInvoice = () => navigate(newRecordRoute('invoice', { job: id || '' }))
   // Delete asks with a second tap on the same button (D57).
-  const deleteTap = useSecondTap()
-  const [deleting, setDeleting] = useState(false)
   // Edit mode is a flag the Overview tab + section editors read. The
   // header's Edit toggles it and jumps to overview if on another tab; the
   // More screen's "Edit job details" arrives with ?edit=1. The flag stays
@@ -458,41 +460,6 @@ export default function ContactDetail() {
     }
     if (actionIntent === 'send_invoice') {
       openInvoice()
-    }
-  }
-
-  // The desktop banner's Delete: the first tap arms it, the second deletes.
-  function requestDelete() {
-    if (deleting || !canDeleteJob) return
-    deleteTap.tap(() => { void handleDelete() })
-  }
-
-  async function handleDelete() {
-    if (deleting || !canDeleteJob) return
-    setDeleting(true)
-    try {
-      const deletedName = contact?.name || 'this job'
-      // By id only: the owner deletes any job in the org, whoever created
-      // it, and RLS scopes the tenant. .select() turns a zero row delete
-      // (already gone, or not allowed) into a visible failure instead of
-      // a false "Deleted".
-      const { data: removed, error } = await supabase
-        .from('fh_contacts')
-        .delete()
-        .eq('id', id as string)
-        .select('id')
-      if (error) throw error
-      if (!removed || removed.length === 0) {
-        setDeleting(false)
-        toastError("This job wasn't deleted", "It may already be gone, or your account can't delete it.")
-        return
-      }
-      toastSuccess('Deleted', `${deletedName} and cascading rows removed`)
-      navigate(detailHome, { replace: true })
-    } catch (e: any) {
-      console.error('Delete contact failed:', e)
-      setDeleting(false)
-      toastError("Couldn't delete this job", 'Check your connection and try again.')
     }
   }
 
@@ -687,6 +654,7 @@ export default function ContactDetail() {
           isEditing={isEditing}
           canSeeMoney={canSeeMoney}
           canMoveMoney={canMoveMoney}
+          ownJob={ownJob}
           onExitEdit={() => setIsEditing(false)}
           onOpenAddEvent={openEvent}
           onOpenLogPayment={openPayment}
@@ -741,6 +709,7 @@ export default function ContactDetail() {
             insurance={insurance}
             changeOrders={changeOrders}
             canSeeMoney={canSeeMoney}
+            ownJob={ownJob}
           />
         </Suspense>
       )}
@@ -870,8 +839,7 @@ export default function ContactDetail() {
               onBack={goBack}
               backLabel={backLabel}
               onEdit={handleEditClick}
-              onDelete={canDeleteJob ? requestDelete : undefined}
-              deleteArmed={deleteTap.armed}
+              canDelete={canDeleteJob}
               onAddEvent={openEvent}
               primaryAction={stageCta}
               isEditing={isEditing}

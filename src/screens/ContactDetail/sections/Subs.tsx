@@ -31,9 +31,10 @@ const STATUS_COLOR: Record<string, string> = {
  * recalcCost(contact.id) so cost + margin stay current everywhere they
  * surface (Home KPIs, Job Detail Health, Jobs grid margin pill).
  *
- * The form opens in place under Add sub (D57): no sheet.
+ * The form opens in place under Add sub (D57): no sheet. A partner on a
+ * shared job reads the list; only the job's own company changes it.
  */
-export default function SubsSection({ contact, subs = [], userId, fetchAll }: any) {
+export default function SubsSection({ contact, subs = [], userId, fetchAll, canEdit = false }: any) {
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState({ name: '', trade: '', phone: '', rate: '', status: 'scheduled' })
   const [saving, setSaving] = useState(false)
@@ -120,7 +121,7 @@ export default function SubsSection({ contact, subs = [], userId, fetchAll }: an
         </span>
       </div>
 
-      <motion.button
+      {canEdit && <motion.button
         ref={openButtonRef}
         type="button"
         whileTap={{ scale: 0.98 }}
@@ -139,9 +140,9 @@ export default function SubsSection({ contact, subs = [], userId, fetchAll }: an
       >
         <Plus size={14} aria-hidden="true" />
         {open ? 'Close' : 'Add sub'}
-      </motion.button>
+      </motion.button>}
 
-      {open && (
+      {canEdit && open && (
         <form
           aria-label="New sub"
           onSubmit={(e) => { e.preventDefault(); if (!refuseWrongPhones(e.currentTarget)) void save() }}
@@ -170,7 +171,7 @@ export default function SubsSection({ contact, subs = [], userId, fetchAll }: an
           color: 'var(--v3-text-muted)', fontFamily: 'var(--font-body)',
           fontSize: 14, textAlign: 'center', lineHeight: 1.5
         }}>
-          No subs on this job. Add who's running each trade. Their rates count toward cost and margin right away.
+          {canEdit ? "No subs on this job. Add who's running each trade. Their rates count toward cost and margin right away." : 'No subs on this job.'}
         </div>
       ) : (
         <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -225,7 +226,7 @@ export default function SubsSection({ contact, subs = [], userId, fetchAll }: an
                   }}>
                     {moneyCents(s.rate)}
                   </span>
-                  <button
+                  {canEdit && <button
                     type="button"
                     onClick={() => remove(s.id)}
                     aria-label="Delete sub"
@@ -237,7 +238,7 @@ export default function SubsSection({ contact, subs = [], userId, fetchAll }: an
                     }}
                   >
                     <Trash2 size={13} aria-hidden="true" />
-                  </button>
+                  </button>}
                 </div>
               </motion.li>
             ))}

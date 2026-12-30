@@ -45,7 +45,7 @@ test('partner permission details match actual customer and pricing access', asyn
 test('inviting a partner explains financial access before the send action', async ({ context, page }) => {
   await signIn(context)
   await page.goto('/jobs/c-job1/partner')
-  await expect(page.getByText(/Sharing includes this job, its linked customer details and job pricing/)).toBeVisible()
+  await expect(page.getByText(/They see this job, its customer details and its prices and payments\. They can't change the money\./)).toBeVisible()
   await expect(page.getByText(/use the same sharing permissions/)).toBeVisible()
   await expect(page.getByText(/not your client info or pricing/)).toHaveCount(0)
 })

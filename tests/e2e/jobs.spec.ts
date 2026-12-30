@@ -178,10 +178,10 @@ test.describe('tap again to delete a job', () => {
     await signIn(context)
     const deletes: string[] = []
     await context.route('**/rest/v1/fh_contacts*', (route) => {
-      if (route.request().method() === 'DELETE') { deletes.push(route.request().url()); return route.fulfill({ status: 200, json: [{ id: 'c-job2' }] }) }
+      if (route.request().method() === 'DELETE') { deletes.push(route.request().url()); return route.fulfill({ status: 200, json: [{ id: 'c-job1' }] }) }
       return route.fallback()
     })
-    await page.goto('/jobs/c-job2/more')
+    await page.goto('/jobs/c-job1/more')
     const button = page.getByRole('button', { name: 'Delete job', exact: true })
     await expect(button).toBeVisible()
     await expect(page.getByText(/This cannot be undone\./)).toBeVisible()
@@ -189,6 +189,52 @@ test.describe('tap again to delete a job', () => {
     await page.waitForTimeout(600)
     expect(deletes).toHaveLength(0)
     await expect(page.getByRole('button', { name: 'Tap again to delete', exact: true })).toBeVisible()
+  })
+
+  // Deleting a job takes its payments, invoices and change orders with it,
+  // and the warning left the invoices and change orders out.
+  test('a job with money on the books cannot be deleted, and says why', async ({ context, page }) => {
+    await signIn(context, {
+      tables: { fh_change_orders: [{ id: 'co-1', contact_id: 'c-job2', status: 'approved', amount: 500, title: 'Extra footing', sequence_number: 1, created_at: '2026-09-01T12:00:00Z' }] }
+    })
+    await page.goto('/jobs/c-job2/more')
+    await expect(page.getByText("This job can’t be deleted. It has 1 payment, 2 invoices and 1 approved change order. Mark it complete to put it away and keep them.")).toBeVisible()
+    await expect(page.getByRole('button', { name: /delete/i })).toHaveCount(0)
+  })
+
+  test('the warning names a draft invoice, and a payment added since the page opened stops the delete', async ({ context, page }) => {
+    await signIn(context, {
+      tables: { fh_payments: [], fh_invoices: [{ id: 'inv-d', contact_id: 'c-job1', client_id: 'cl-1', status: 'draft', amount: 100, sequence_number: 1, created_at: '2026-09-01T12:00:00Z' }] }
+    })
+    const deletes: string[] = []
+    page.on('request', (r) => { if (r.method() === 'DELETE') deletes.push(r.url()) })
+    await page.goto('/jobs/c-job1/more')
+    await expect(page.getByText(/Deleting this job also deletes its 1 draft or void invoice\. Its visits, notes and time records stay/)).toBeVisible()
+    await page.getByRole('button', { name: 'Delete job', exact: true }).click()
+    await context.route('**/rest/v1/fh_payments*', (route) => route.request().method() === 'HEAD'
+      ? route.fulfill({ status: 200, headers: { 'content-range': '0-0/1', 'access-control-expose-headers': 'content-range', 'access-control-allow-origin': '*' } })
+      : route.fallback())
+    await page.waitForTimeout(600)
+    await page.getByRole('button', { name: 'Tap again to delete', exact: true }).click()
+    await expect(page.locator('[data-sonner-toaster]')).toContainText('has 1 payment')
+    await expect(page.getByText(/This job can.t be deleted\. It has 1 payment\./)).toBeVisible()
+    await expect(page).toHaveURL(/\/jobs\/c-job1\/more$/)
+    expect(deletes).toEqual([])
+  })
+
+  test('nothing is deleted when the records cannot be checked', async ({ context, page }) => {
+    await signIn(context)
+    await context.route('**/rest/v1/fh_job_files*', (route) => route.fulfill({ status: 500, json: { message: 'boom' } }))
+    const deletes: string[] = []
+    page.on('request', (r) => { if (r.method() === 'DELETE') deletes.push(r.url()) })
+    await page.goto('/jobs/c-job1/more')
+    const button = page.getByRole('button', { name: 'Delete job', exact: true })
+    await expect(button).toBeVisible({ timeout: 20_000 })
+    await button.click()
+    await page.waitForTimeout(600)
+    await page.getByRole('button', { name: 'Tap again to delete', exact: true }).click()
+    await expect(page.locator('[data-sonner-toaster]')).toContainText("Couldn't delete this job")
+    expect(deletes).toEqual([])
   })
 })
 

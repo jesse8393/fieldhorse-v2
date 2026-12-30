@@ -26,7 +26,7 @@ import { todayYmd } from '../../lib/dates.ts'
 import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { useSecondTap } from '../../lib/secondTap.ts'
 import { endSendIntent, sendIntent, sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
-import { JobScreenFallback, money, useJobScreen } from './jobScreen.tsx'
+import { JobScreenFallback, SharedJobRedirect, money, useJobScreen } from './jobScreen.tsx'
 import { useQuery } from '@tanstack/react-query'
 import { jobInvoicesKey, readJobInvoices } from '../../lib/invoices.ts'
 import { invoicedAmount } from '../../lib/moneyView.ts'
@@ -57,7 +57,8 @@ const SIGNOFFS = SIGNOFF_METHODS.map((m) => ({ value: m.id, label: m.label }))
 
 export default function JobComplete() {
   const { id } = useParams()
-  const { user, data, home, goBack } = useJobScreen(id)
+  const { user, data, home, goBack, shared } = useJobScreen(id)
+  if (shared) return <SharedJobRedirect home={home} />
   if (!data.contact || data.loading) return <JobScreenFallback title="Mark complete" saveLabel="Mark complete" data={data} home={home} />
   return <CompleteForm key={data.contact.id} data={data} userId={user?.id} goBack={goBack} home={home} />
 }

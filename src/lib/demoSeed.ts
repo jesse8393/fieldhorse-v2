@@ -444,9 +444,11 @@ export async function hasDemoData(supabase: any, userId: string): Promise<boolea
 // Child tables the seed writes against a sample job, with the column that
 // points back at it. fh_job_todos keys on job_id (migration 006); the
 // others on contact_id. The wrong column would delete nothing. Invoices
-// would go with their job anyway (on delete cascade); naming them here
-// counts them and keeps the order plain.
+// and payments go first: a job that still has them is not deleted
+// (fh_job_has_money_records).
 const DEMO_JOB_CHILDREN: { table: string; fk: string }[] = [
+  { table: 'fh_payments',  fk: 'contact_id' },
+  { table: 'fh_change_orders', fk: 'contact_id' },
   { table: 'fh_invoices',  fk: 'contact_id' },
   { table: 'fh_expenses',  fk: 'contact_id' },
   { table: 'fh_schedule',  fk: 'contact_id' },

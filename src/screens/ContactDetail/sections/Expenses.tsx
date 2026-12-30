@@ -31,9 +31,10 @@ function money(n: any) {
  * Expenses section, fh_expenses CRUD. Every mutation calls recalcCost so
  * the job's cost number stays accurate across the app. The drives logged
  * to the job (Log miles) show here too, at the IRS rate, marked as not in
- * job cost (flows-ops-x3): they are a tax deduction, not a cost.
+ * job cost (flows-ops-x3): they are a tax deduction, not a cost. A partner
+ * on a shared job reads the list; only the job's own company changes it.
  */
-export default function ExpensesSection({ contact, expenses = [], userId, fetchAll }: any) {
+export default function ExpensesSection({ contact, expenses = [], userId, fetchAll, canEdit = false }: any) {
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState({
     description: '',
@@ -225,7 +226,7 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
         </div>
       )}
 
-      <motion.button
+      {canEdit && <motion.button
         ref={openButtonRef}
         type="button"
         whileTap={{ scale: 0.98 }}
@@ -244,9 +245,9 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
       >
         <Plus size={14} aria-hidden="true" />
         {open ? 'Close' : 'Add expense'}
-      </motion.button>
+      </motion.button>}
 
-      {open && (
+      {canEdit && open && (
         <form
           aria-label="New expense"
           noValidate
@@ -280,7 +281,7 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
           color: 'var(--v3-text-muted)', fontFamily: 'var(--font-body)',
           fontSize: 14, textAlign: 'center', lineHeight: 1.5
         }}>
-          No expenses yet. Log materials, fuel and permits as you go so the margin stays real.
+          {canEdit ? 'No expenses yet. Log materials, fuel and permits as you go so the margin stays real.' : 'No expenses yet.'}
         </div>
       ) : (
         <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -333,7 +334,7 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
                   }}>
                     {money(e.amount)}
                   </span>
-                  <button
+                  {canEdit && <button
                     type="button"
                     onClick={() => remove(e.id)}
                     aria-label="Delete expense"
@@ -345,7 +346,7 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
                     }}
                   >
                     <Trash2 size={13} aria-hidden="true" />
-                  </button>
+                  </button>}
                 </div>
               </motion.li>
             ))}

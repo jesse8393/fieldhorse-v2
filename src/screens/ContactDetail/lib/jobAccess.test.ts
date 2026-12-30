@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { tabsForRole, pickVisibleTab, canEditJobMoney } from './jobAccess.ts'
+import { tabsForRole, pickVisibleTab, canEditJobMoney, isOwnJob } from './jobAccess.ts'
 
 const JOB_TABS = [
   { id: 'overview', label: 'Overview' },
@@ -48,6 +48,26 @@ describe('pickVisibleTab', () => {
     expect(pickVisibleTab('nope', crewTabs)).toBe('overview')
     expect(pickVisibleTab(null, crewTabs)).toBe('overview')
     expect(pickVisibleTab(undefined, JOB_TABS)).toBe('overview')
+  })
+})
+
+describe('isOwnJob', () => {
+  const job = { contactUserId: 'owner-1', contactOrgId: 'org-1' }
+
+  it('is true for everyone in the job company, crew too', () => {
+    expect(isOwnJob({ ...job, userId: 'owner-1', orgId: 'org-1' })).toBe(true)
+    expect(isOwnJob({ ...job, userId: 'crew-4', orgId: 'org-1' })).toBe(true)
+  })
+
+  it('is false for a partner, whatever they are in their own company or with none', () => {
+    expect(isOwnJob({ ...job, userId: 'partner-9', orgId: 'org-2' })).toBe(false)
+    expect(isOwnJob({ ...job, userId: 'partner-9', orgId: null })).toBe(false)
+  })
+
+  it('falls back to the creator on a job with no company, and fails closed with no one', () => {
+    expect(isOwnJob({ contactUserId: 'owner-1', contactOrgId: null, userId: 'owner-1', orgId: 'org-1' })).toBe(true)
+    expect(isOwnJob({ contactUserId: 'owner-1', contactOrgId: null, userId: 'other', orgId: 'org-1' })).toBe(false)
+    expect(isOwnJob({ contactUserId: null, contactOrgId: null, userId: null, orgId: null })).toBe(false)
   })
 })
 

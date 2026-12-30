@@ -14,17 +14,18 @@ export default function FinancialsTab({
   onOpenLogPayment,
   insurance,
   changeOrders,
-  canSeeMoney = false
+  canSeeMoney = false,
+  ownJob = false
 }: any) {
   const sub = !canSeeMoney ? 'expenses' : section === 'financials' ? 'invoice' : section
   return (
     <div>
       <div className="v3-section fh-job-section-frame">
         {sub === 'subs' && (
-          <SubsSection contact={contact} subs={subs} userId={userId} fetchAll={fetchAll} />
+          <SubsSection contact={contact} subs={subs} userId={userId} fetchAll={fetchAll} canEdit={ownJob} />
         )}
         {sub === 'expenses' && (
-          <ExpensesSection contact={contact} expenses={expenses} userId={userId} fetchAll={fetchAll} />
+          <ExpensesSection contact={contact} expenses={expenses} userId={userId} fetchAll={fetchAll} canEdit={ownJob} />
         )}
         {sub === 'invoice' && (
           <JobMoney
